@@ -775,6 +775,7 @@ public sealed class SettingsPanel
         AddTogglePill(swingWhereRow, L3("选牌", "Card Select", "카드 선택"), () => _cfg.WinratePopupCard, v => { _cfg.WinratePopupCard = v; NotifyChanged(immediateSave: true); });
         AddTogglePill(swingWhereRow, L3("地图", "Map", "지도"), () => _cfg.WinratePopupMap, v => { _cfg.WinratePopupMap = v; NotifyChanged(immediateSave: true); });
         AddTogglePill(swingWhereRow, L3("遗物/奖励", "Relics", "유물·보상"), () => _cfg.WinratePopupRelic, v => { _cfg.WinratePopupRelic = v; NotifyChanged(immediateSave: true); });
+        AddTogglePill(swingWhereRow, L3("古神遗物", "Ancient Relics", "고대의 존재 유물"), () => _cfg.WinratePopupAncient, v => { _cfg.WinratePopupAncient = v; NotifyChanged(immediateSave: true); });
         AddTogglePill(swingWhereRow, L3("其他", "Other", "기타"), () => _cfg.WinratePopupOther, v => { _cfg.WinratePopupOther = v; NotifyChanged(immediateSave: true); });
         AddSectionHeader(body, L3("选择反馈（点击胜率打开）", "Choice Feedback (click the win rate)", "선택 피드백 (승률을 누르면 열림)"));
         HBoxContainer fbRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
