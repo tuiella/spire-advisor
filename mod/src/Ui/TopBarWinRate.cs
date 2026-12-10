@@ -52,6 +52,67 @@ public sealed class TopBarWinRate : IDisposable
         _enabled = enabled;
     }
 
+    private double _flashAge = -1;
+    private bool _flashDrop;
+
+    /// <summary>Screen point just under the top-bar win-rate number (null when it is not on screen).</summary>
+    public Vector2? PopupAnchor
+    {
+        get
+        {
+            try
+            {
+                if (_enabled && _valueLabel != null && GodotObject.IsInstanceValid(_valueLabel) && _valueLabel.IsVisibleInTree())
+                {
+                    Rect2 r = _valueLabel.GetGlobalRect();
+                    return new Vector2(r.Position.X + r.Size.X * 0.5f, r.End.Y - 6f);
+                }
+            }
+            catch
+            {
+            }
+            return null;
+        }
+    }
+
+    /// <summary>Briefly tints the top-bar number red (drop) or green (rise).</summary>
+    public void Flash(bool drop)
+    {
+        _flashDrop = drop;
+        _flashAge = 0;
+    }
+
+    public void UpdateFlash(double dt)
+    {
+        if (_flashAge < 0)
+        {
+            return;
+        }
+        _flashAge += Math.Clamp(dt, 0.0, 0.1);
+        try
+        {
+            if (_valueLabel == null || !GodotObject.IsInstanceValid(_valueLabel))
+            {
+                _flashAge = -1;
+                return;
+            }
+            const double life = 0.7;
+            if (_flashAge >= life)
+            {
+                _flashAge = -1;
+                _valueLabel.Modulate = Colors.White;
+                return;
+            }
+            float k = 1f - (float)(_flashAge / life);
+            Color tint = _flashDrop ? new Color(1.9f, 0.45f, 0.45f) : new Color(0.55f, 1.8f, 0.6f);
+            _valueLabel.Modulate = Colors.White.Lerp(tint, k);
+        }
+        catch
+        {
+            _flashAge = -1;
+        }
+    }
+
     /// <summary>Updates the displayed win probability (<c>null</c> renders a neutral placeholder <c>--%</c>).</summary>
     public void SetWinRate(double? pwin)
     {
@@ -233,7 +294,7 @@ public sealed class TopBarWinRate : IDisposable
         if (_renderedZh != zh)
         {
             _renderedZh = zh;
-            _prefixLabel.Text = zh ? "胜率" : "Win";
+            _prefixLabel.Text = zh ? "胜率" : Labels.Ko("Win", "승률");
         }
         bool samePwin = (_pwin.HasValue == _renderedPwin.HasValue)
             && (!_pwin.HasValue || (double.IsFinite(_renderedPwin!.Value) && Math.Abs(_pwin.Value - _renderedPwin.Value) < 1e-4));

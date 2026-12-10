@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Godot;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
@@ -32,9 +33,25 @@ namespace SpireAdvisor.Game;
 /// with configurable pacing delays and optional auto-restart (disabled by default).
 /// Never modifies saves, profiles, or RNG seeds.
 /// </summary>
+public enum AutoPlayScope
+{
+    /// <summary>AI plays everything (original F10 behaviour).</summary>
+    All,
+    /// <summary>AI plays only while a combat is in progress; the player makes every other choice.</summary>
+    CombatOnly,
+    /// <summary>AI plays everything except combats; the player fights manually.</summary>
+    NonCombatOnly,
+    /// <summary>AI plays only the categories enabled in the config (auto_scope_*).</summary>
+    Custom,
+}
+
 public sealed class AutoPlay
 {
     public bool Enabled { get; set; }
+    public AutoPlayScope Scope { get; set; } = AutoPlayScope.All;
+
+    /// <summary>True while a scoped mode is waiting for the player to finish the part it does not play.</summary>
+    public bool WaitingForPlayer { get; private set; }
     public bool AutoRestart { get; set; }
     public string Character { get; set; } = "AUTO";
     public int Ascension { get; set; } = -1;
@@ -89,8 +106,52 @@ public sealed class AutoPlay
 
     public bool IsRestarting => _restarting;
 
+    private readonly Config _cfg;
+
+    /// <summary>Custom scope: is the current situation one of the categories the AI is allowed to play?</summary>
+    private bool CustomAllows(AdvisorLoop loop, bool inCombat)
+    {
+        RunState? rs = RunManager.Instance.DebugOnlyGetState();
+        if (rs == null)
+        {
+            return true;
+        }
+        MegaCrit.Sts2.Core.Rooms.RoomType? rt = rs.CurrentRoom?.RoomType;
+        if (inCombat)
+        {
+            return rt == MegaCrit.Sts2.Core.Rooms.RoomType.Boss ? _cfg.AutoCombatBoss
+                : rt == MegaCrit.Sts2.Core.Rooms.RoomType.Elite ? _cfg.AutoCombatElite
+                : _cfg.AutoCombatNormal;
+        }
+        ScanResult? scan = loop.LastScan;
+        if (scan == null || scan.State is not (ScanState.Ask or ScanState.Auto) || scan.Decision == null)
+        {
+            // No decision on screen yet (animation / room change): keep the current hand-off state.
+            return !WaitingForPlayer;
+        }
+        switch (scan.Decision.Kind)
+        {
+            case DecisionKind.Map: return _cfg.AutoMap;
+            case DecisionKind.CardReward:
+            case DecisionKind.Bundle: return _cfg.AutoCardReward;
+            case DecisionKind.Reward:
+            case DecisionKind.Treasure: return _cfg.AutoRewards;
+            case DecisionKind.Shop: return _cfg.AutoShop;
+            case DecisionKind.Event: return _cfg.AutoEvent;
+            case DecisionKind.Rest: return _cfg.AutoRest;
+        }
+        // Card selections / confirmations outside combat belong to the room that raised them.
+        if (rt == MegaCrit.Sts2.Core.Rooms.RoomType.Shop) return _cfg.AutoShop;
+        if (rt == MegaCrit.Sts2.Core.Rooms.RoomType.Event) return _cfg.AutoEvent;
+        if (rt == MegaCrit.Sts2.Core.Rooms.RoomType.Treasure) return _cfg.AutoRewards;
+        if (rt is MegaCrit.Sts2.Core.Rooms.RoomType.Monster or MegaCrit.Sts2.Core.Rooms.RoomType.Elite or MegaCrit.Sts2.Core.Rooms.RoomType.Boss) return _cfg.AutoRewards;
+        if (rt.HasValue && rt.Value.ToString().StartsWith("Rest", StringComparison.OrdinalIgnoreCase)) return _cfg.AutoRest;
+        return true;
+    }
+
     public AutoPlay(Config cfg)
     {
+        _cfg = cfg;
         Enabled = cfg.AutoplayEnabled;
         ApplyConfig(cfg);
     }
@@ -139,11 +200,11 @@ public sealed class AutoPlay
         _failTrackSig = 0;
     }
 
-    private void TripCircuitBreaker(string reasonZh, string reasonEn)
+    private void TripCircuitBreaker(string reasonZh, string reasonEn, string reasonKo)
     {
         Enabled = false;
         ResetPending();
-        string msg = Labels.Chinese ? reasonZh : reasonEn;
+        string msg = Labels.Chinese ? reasonZh : Labels.Ko(reasonEn, reasonKo);
         Log.Warn("autoplay paused: " + msg);
         OnAutoPaused?.Invoke(msg);
     }
@@ -170,7 +231,43 @@ public sealed class AutoPlay
             ResetPending();
             _hasMousePos = false;
             _lastClearedHoverControl = null;
+            WaitingForPlayer = false;
             return;
+        }
+
+        // Scoped modes: stay completely hands-off (no clicks, no hover-tip hygiene, no menu/restart handling)
+        // during the part of the game the player has chosen to play manually.
+        if (Scope != AutoPlayScope.All && !_restarting)
+        {
+            bool inCombat = false;
+            try { inCombat = CombatManager.Instance?.IsInProgress == true; } catch { }
+            bool mine = Scope == AutoPlayScope.CombatOnly ? inCombat
+                : Scope == AutoPlayScope.NonCombatOnly ? !inCombat
+                : CustomAllows(loop, inCombat);
+            if (!mine)
+            {
+                if (!WaitingForPlayer)
+                {
+                    WaitingForPlayer = true;
+                    ResetPending();
+                    _hasMousePos = false;
+                    _lastClearedHoverControl = null;
+                    _openedShopInventory = null;
+                    Log.Info("autoplay: " + Scope + " scope -> waiting for player (" + (inCombat ? "combat" : "non-combat") + ")");
+                }
+                return;
+            }
+            if (WaitingForPlayer)
+            {
+                WaitingForPlayer = false;
+                ResetPending();
+                loop.RequestImmediateScan();
+                Log.Info("autoplay: " + Scope + " scope -> AI resumes (" + (inCombat ? "combat" : "non-combat") + ")");
+            }
+        }
+        else
+        {
+            WaitingForPlayer = false;
         }
         if (paused)
         {
@@ -291,7 +388,8 @@ public sealed class AutoPlay
                 {
                     TripCircuitBreaker(
                         "自动运行已暂停：连续 5 次点击失败，请手动处理当前界面",
-                        "Auto-play paused: 5 consecutive action failures — please handle the current screen");
+                        "Auto-play paused: 5 consecutive action failures — please handle the current screen",
+                        "자동 플레이 일시정지: 클릭이 5번 연속 실패했습니다. 현재 화면을 직접 처리해 주세요");
                     return;
                 }
             }
@@ -456,7 +554,8 @@ public sealed class AutoPlay
             {
                 TripCircuitBreaker(
                     $"自动运行已暂停：同一操作连续 5 次未生效（{_plannedLabel}），请手动处理",
-                    $"Auto-play paused: action did not advance after 5 retries ({_plannedLabel})");
+                    $"Auto-play paused: action did not advance after 5 retries ({_plannedLabel})",
+                    $"자동 플레이 일시정지: 같은 행동이 5번 시도해도 진행되지 않습니다 ({_plannedLabel}). 직접 처리해 주세요");
                 return;
             }
         }
@@ -471,6 +570,7 @@ public sealed class AutoPlay
         _lastHumanMouseMoveMs = -10000;
         _lastClearedHoverControl = null;
         Log.Info($"autoplay click: {d.Kind}{(isAuto ? "/auto" : "")} -> {_plannedLabel}");
+        loop.NoteAiAction();
         Assist.Apply(d, targetRow);
         loop.RequestImmediateScan();
     }
@@ -641,7 +741,8 @@ public sealed class AutoPlay
         {
             TripCircuitBreaker(
                 "自动开局已暂停：主菜单连续 3 次启动失败（请检查未揭晓的时间线纪元或存档状态）",
-                "Auto-start paused: 3 consecutive main menu launch failures (check Timeline epochs or save state)");
+                "Auto-start paused: 3 consecutive main menu launch failures (check Timeline epochs or save state)",
+                "자동 시작 일시정지: 메인 메뉴에서 게임 시작이 3번 연속 실패했습니다 (타임라인이나 세이브 상태를 확인하세요)");
         }
         else
         {

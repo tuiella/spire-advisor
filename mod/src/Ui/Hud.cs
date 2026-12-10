@@ -43,7 +43,9 @@ public sealed class Hud
     private readonly PanelContainer _panel;
     private readonly Label _title;
     private readonly Label _model;
-    private readonly Label _keys;
+    private readonly Button _detailBtn;
+    private readonly Button _hideBtn;
+    private readonly Button _eyeBtn;
     private readonly Button _settingsBtn;
     private readonly Label _win;
     private readonly Label _value;
@@ -70,7 +72,11 @@ public sealed class Hud
 
     public bool Detailed { get; private set; }
 
-    public bool Visible => _layer.Visible;
+    public bool Visible => _panel.Visible;
+
+    /// <summary>Header buttons (same as the detail / hide hotkeys) and the eye icon shown while hidden.</summary>
+    public Action? DetailRequested;
+    public Action? HideRequested;
 
     /// <summary>Called with the new position after a drag ends.</summary>
     public Action<Vector2>? Moved;
@@ -119,7 +125,10 @@ public sealed class Hud
         _model.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _model.ClipText = true;
         _model.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        _keys = MakeLabel(head, "", 12, GoldDim);
+        _detailBtn = MakeHeaderButton(head, "");
+        _detailBtn.Pressed += () => DetailRequested?.Invoke();
+        _hideBtn = MakeHeaderButton(head, "");
+        _hideBtn.Pressed += () => HideRequested?.Invoke();
         _settingsBtn = MakeHeaderButton(head, "⚙");
         _settingsBtn.Pressed += () => OpenSettings?.Invoke();
 
@@ -184,7 +193,7 @@ public sealed class Hud
         _footer.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
         _panel.GuiInput += OnGuiInput;
-        _layer.Visible = visible;
+        _panel.Visible = visible;
         _panel.ResetSize();
         Vector2 vp = parent.GetViewport()?.GetVisibleRect().Size ?? Vector2.Zero;
         if (vp.X <= 0 || vp.Y <= 0)
@@ -199,6 +208,13 @@ public sealed class Hud
         position.Y = Math.Clamp(position.Y, 0, Math.Max(0, vp.Y - 80 * scale));
         _panel.Position = position;
         _panel.CustomMinimumSize = new Vector2(520 * scale, 0);
+        // Eye icon: the only thing left on screen while the HUD is hidden; click to bring it back.
+        _eyeBtn = MakeHeaderButton(_layer, "👁");
+        _eyeBtn.AddThemeFontSizeOverride("font_size", Math.Max(12, (int)(17 * scale)));
+        _eyeBtn.Modulate = new Color(1f, 1f, 1f, 0.80f);
+        _eyeBtn.Position = position;
+        _eyeBtn.Visible = !visible;
+        _eyeBtn.Pressed += () => HideRequested?.Invoke();
         SetKeysHint("F7", "F8", "F11");
     }
 
@@ -207,12 +223,14 @@ public sealed class Hud
     public void SetKeysHint(string detail, string toggle, string settings = "F11")
     {
         bool zh = SpireAdvisor.Decisions.Labels.Chinese;
-        _keys.Text = zh ? $"{detail} 详情 · {toggle} 隐藏" : $"{detail} details · {toggle} hide";
-        _settingsBtn.Text = zh ? $"⚙ 设置({settings})" : $"⚙ Settings({settings})";
-        _settingsBtn.TooltipText = zh ? $"打开 SpireAdvisor 时长与偏好设置 ({settings})" : $"Open SpireAdvisor timing & preferences ({settings})";
+        _detailBtn.Text = zh ? $"详情({detail})" : SpireAdvisor.Decisions.Labels.Ko($"Details({detail})", $"상세({detail})");
+        _hideBtn.Text = zh ? $"隐藏({toggle})" : SpireAdvisor.Decisions.Labels.Ko($"Hide({toggle})", $"숨기기({toggle})");
+        _eyeBtn.TooltipText = zh ? $"显示 SpireAdvisor ({toggle})" : SpireAdvisor.Decisions.Labels.Ko($"Show SpireAdvisor ({toggle})", $"SpireAdvisor 보이기 ({toggle})");
+        _settingsBtn.Text = zh ? $"⚙ 设置({settings})" : SpireAdvisor.Decisions.Labels.Ko($"⚙ Settings({settings})", $"⚙ 설정({settings})");
+        _settingsBtn.TooltipText = zh ? $"打开 SpireAdvisor 时长与偏好设置 ({settings})" : SpireAdvisor.Decisions.Labels.Ko($"Open SpireAdvisor timing & preferences ({settings})", $"SpireAdvisor 설정 열기 ({settings})");
     }
 
-    private Button MakeHeaderButton(Control parent, string text)
+    private Button MakeHeaderButton(Node parent, string text)
     {
         Button b = new Button
         {
@@ -250,18 +268,13 @@ public sealed class Hud
         return b;
     }
 
-    public void Toggle()
-    {
-        _layer.Visible = !_layer.Visible;
-        if (!_layer.Visible)
-        {
-            _dragging = false;
-        }
-    }
+    public void Toggle() => SetVisible(!_panel.Visible);
 
     public void SetVisible(bool visible)
     {
-        _layer.Visible = visible;
+        _panel.Visible = visible;
+        _eyeBtn.Position = _panel.Position;
+        _eyeBtn.Visible = !visible;
         if (!visible)
         {
             _dragging = false;
@@ -445,12 +458,12 @@ public sealed class Hud
     public void SetMetrics(double? pwin, double? value, double? hp, double? floors, double? ms)
     {
         bool zh = SpireAdvisor.Decisions.Labels.Chinese;
-        _win.Text = pwin.HasValue ? (zh ? "胜率 " : "P(win) ") + (pwin.Value * 100).ToString("0.0") + "%" : (zh ? "胜率 —" : "P(win) —");
+        _win.Text = pwin.HasValue ? (zh ? "胜率 " : SpireAdvisor.Decisions.Labels.Ko("P(win) ", "승률 ")) + (pwin.Value * 100).ToString("0.0") + "%" : (zh ? "胜率 —" : SpireAdvisor.Decisions.Labels.Ko("P(win) —", "승률 —"));
         _win.AddThemeColorOverride("font_color", pwin.HasValue ? WinColor(pwin.Value) : Muted);
         _value.Text = value.HasValue ? "V " + value.Value.ToString("0.000") : "";
         _hp.Visible = hp.HasValue;
-        _hp.Text = hp.HasValue ? (zh ? "战后HP " : "HP after ") + (hp.Value * 100).ToString("0") + "%" : "";
-        _floors.Text = floors.HasValue ? (zh ? "剩余 " : "floors ") + floors.Value.ToString("0.0") + (zh ? " 层" : "") : "";
+        _hp.Text = hp.HasValue ? (zh ? "战后HP " : SpireAdvisor.Decisions.Labels.Ko("HP after ", "전투 후 HP ")) + (hp.Value * 100).ToString("0") + "%" : "";
+        _floors.Text = floors.HasValue ? (zh ? "剩余 " : SpireAdvisor.Decisions.Labels.Ko("floors ", "남은 층 ")) + floors.Value.ToString("0.0") + (zh ? " 层" : "") : "";
         _latency.Text = ms.HasValue ? ms.Value.ToString("0") + " ms" : "";
     }
 

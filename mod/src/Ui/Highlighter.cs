@@ -466,8 +466,8 @@ public sealed class Highlighter
                 m.Role = t.Role;
                 string pct = (ranked[rank].prob * 100).ToString(ranked[rank].prob >= 0.995 ? "0" : "0.0") + "%";
                 m.Badge.Text = t.Role == 1
-                    ? (zh ? "目标" : "target")
-                    : rank == 0 ? (auto ? (zh ? "自动 " : "auto ") : (zh ? "推荐 " : "best ")) + pct : (rank + 1) + "  " + pct;
+                    ? (zh ? "目标" : Labels.Ko("target", "대상"))
+                    : rank == 0 ? (auto ? (zh ? "自动 " : Labels.Ko("auto ", "자동 ")) : (zh ? "推荐 " : Labels.Ko("best ", "추천 "))) + pct : (rank + 1) + "  " + pct;
                 Color c = rank == 0 ? Hud.Gold : new Color(0.55f, 0.80f, 0.86f);
                 m.Style.BorderColor = t.Role == 1 ? new Color(0.92f, 0.43f, 0.35f) : c;
                 m.Style.BgColor = rank == 0 && t.Role == 0 ? new Color(Hud.Gold, 0.10f) : new Color(0, 0, 0, 0);

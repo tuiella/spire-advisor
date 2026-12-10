@@ -32,7 +32,31 @@ public sealed class AdvisorLoop : IDisposable
     private readonly SettingsPanel _settings;
     private readonly Highlighter _marks;
     private readonly AutoPlay _autoPlay;
-    private readonly Key _highlightKey, _toggleKey, _detailKey, _assistKey, _autoplayKey, _settingsKey;
+    private Key _highlightKey, _toggleKey, _detailKey, _assistKey, _autoplayKey, _settingsKey, _combatOnlyKey, _nonCombatKey, _customKey;
+    private bool _customDown;
+    private bool _aiActed;
+    private int _askedAct, _askedFloor;
+    private double _popupLastMs;
+    private readonly ChoiceLog _choices = new ChoiceLog();
+    private readonly WinRatePopup _winPopup;
+
+    /// <summary>Called by AutoPlay right before it clicks, so the choice record only counts the player's own decisions.</summary>
+    public void NoteAiAction() => _aiActed = true;
+
+    private void ReloadKeys()
+    {
+        _highlightKey = ParseKeyOrDefault(_cfg.HighlightKey, Key.F6);
+        _detailKey = ParseKeyOrDefault(_cfg.DetailKey, Key.F7);
+        _toggleKey = ParseKeyOrDefault(_cfg.ToggleKey, Key.F8);
+        _assistKey = ParseKeyOrDefault(_cfg.AssistKey, Key.F9);
+        _autoplayKey = ParseKeyOrDefault(_cfg.AutoplayKey, Key.F10);
+        _settingsKey = ParseKeyOrDefault(_cfg.SettingsKey, Key.F11);
+        _combatOnlyKey = ParseKeyOrDefault(_cfg.AutoplayCombatOnlyKey, Key.F4);
+        _nonCombatKey = ParseKeyOrDefault(_cfg.AutoplayNonCombatKey, Key.F5);
+        _customKey = ParseKeyOrDefault(_cfg.AutoplayCustomKey, Key.F3);
+    }
+    private bool _combatOnlyDown, _nonCombatDown;
+    private bool _lastWaitingForPlayer;
     private bool _highlightDown, _toggleDown, _detailDown, _assistDown, _autoplayDown, _settingsDown;
     private int _seenConnectGen = -1;
     private string _liveModelName = "";
@@ -119,32 +143,33 @@ public sealed class AdvisorLoop : IDisposable
         _autoPlay = new AutoPlay(cfg);
         RefreshBackgroundGuard();
         _client = new AdvisorClient(cfg.ServerHost, cfg.ServerPort);
-        _highlightKey = ParseKeyOrDefault(cfg.HighlightKey, Key.F6);
-        _detailKey = ParseKeyOrDefault(cfg.DetailKey, Key.F7);
-        _toggleKey = ParseKeyOrDefault(cfg.ToggleKey, Key.F8);
-        _assistKey = ParseKeyOrDefault(cfg.AssistKey, Key.F9);
-        _autoplayKey = ParseKeyOrDefault(cfg.AutoplayKey, Key.F10);
-        _settingsKey = ParseKeyOrDefault(cfg.SettingsKey, Key.F11);
+        ReloadKeys();
         _hud = new Hud(root, cfg.HudScale, new Vector2(cfg.HudX, cfg.HudY), cfg.StartVisible, cfg.StartDetailed);
         _hud.SetKeysHint(cfg.DetailKey, cfg.ToggleKey, cfg.SettingsKey);
         _topBarWinRate = new TopBarWinRate(cfg.ShowTopbarWinrate);
+        _winPopup = new WinRatePopup(root, cfg.HudScale);
         _marks = new Highlighter(root, cfg.HudScale) { Enabled = cfg.HighlightEnabled };
         _settings = new SettingsPanel(
             root,
             cfg,
             configPath,
             cfg.HudScale,
-            () => _autoPlay.Enabled,
-            en =>
+            scope => _autoPlay.Enabled && _autoPlay.Scope == scope,
+            (scope, en) =>
             {
-                if (_autoPlay.Enabled != en)
+                bool cur = _autoPlay.Enabled && _autoPlay.Scope == scope;
+                if (cur != en)
                 {
                     _autoPlay.Enabled = en;
+                    if (en)
+                    {
+                        _autoPlay.Scope = scope;
+                    }
                     _autoPlay.ResetPending();
                     _autoPlayWarning = "";
                     _autoPlayMismatchPaused = en && IsSevereCharacterMismatch();
                     RefreshBackgroundGuard();
-                    Log.Info("settings auto-play -> " + (en ? "ON" : "OFF") + (_autoPlayMismatchPaused ? " (paused: mismatch)" : ""));
+                    Log.Info("settings auto-play -> " + (en ? "ON [" + scope + "]" : "OFF") + (_autoPlayMismatchPaused ? " (paused: mismatch)" : ""));
                     UpdateHeaderModel();
                     UpdateMismatchWarning();
                     ConnectionStatus(null);
@@ -175,9 +200,38 @@ public sealed class AdvisorLoop : IDisposable
             _nextScan = 0;
         };
         _settings.SelectModelRequested = RequestSelectModel;
+        _settings.KeysChanged = () =>
+        {
+            ReloadKeys();
+            _hud.SetKeysHint(_cfg.DetailKey, _cfg.ToggleKey, _cfg.SettingsKey);
+            Render();
+        };
+        _settings.ChoiceStats = () => _choices.StatsText();
+        _settings.OpenChoiceFolder = () =>
+        {
+            try
+            {
+                Directory.CreateDirectory(ChoiceLog.Dir);
+                OS.ShellOpen(ChoiceLog.Dir);
+            }
+            catch (Exception e)
+            {
+                Log.Warn("open choice folder failed: " + e.Message);
+            }
+        };
         _settings.RefreshModelsRequested = () => RequestListModels(refresh: true);
         SyncSettingsModelState();
         _hud.OpenSettings = () => _settings.Toggle();
+        _hud.DetailRequested = () =>
+        {
+            _hud.ToggleDetail();
+            Render();
+        };
+        _hud.HideRequested = () =>
+        {
+            _hud.Toggle();
+            Render();
+        };
         _hud.Moved = p =>
         {
             _cfg.HudX = p.X;
@@ -258,6 +312,10 @@ public sealed class AdvisorLoop : IDisposable
             }
             _lastFrameMs = now;
             _settings.Tick(now);
+            double popupDt = (now - _popupLastMs) / 1000.0;
+            _popupLastMs = now;
+            _winPopup.Update(popupDt);
+            _topBarWinRate.UpdateFlash(popupDt);
             bool mismatchPaused = _autoPlay.Enabled && IsSevereCharacterMismatch();
             if (mismatchPaused != _autoPlayMismatchPaused)
             {
@@ -275,6 +333,11 @@ public sealed class AdvisorLoop : IDisposable
                 ConnectionStatus(null);
             }
             _autoPlay.Tick(this, now, paused: _settings.Visible || mismatchPaused || _modelSwitching);
+            if (_autoPlay.WaitingForPlayer != _lastWaitingForPlayer)
+            {
+                _lastWaitingForPlayer = _autoPlay.WaitingForPlayer;
+                UpdateHeaderModel();
+            }
             if (didStep)
             {
                 _lastError = "";
@@ -288,7 +351,7 @@ public sealed class AdvisorLoop : IDisposable
                 _lastError = msg;
                 Log.Error("advisor loop: " + e);
             }
-            _hud.SetStatus((Labels.Chinese ? "内部错误（已记录日志）: " : "internal error (logged): ") + msg);
+            _hud.SetStatus((Labels.Chinese ? "内部错误（已记录日志）: " : Labels.Ko("internal error (logged): ", "내부 오류 (로그 기록됨): ")) + msg);
         }
     }
 
@@ -634,12 +697,12 @@ public sealed class AdvisorLoop : IDisposable
         severe = false;
         bool zh = Labels.Chinese;
         string pausedNote = _autoPlay.Enabled
-            ? (zh ? "（自动爬塔已暂停）" : " (Auto-Play paused)")
+            ? (zh ? "（自动爬塔已暂停）" : Labels.Ko(" (Auto-Play paused)", " (자동 플레이 일시정지)"))
             : "";
         if (!string.IsNullOrEmpty(_modelSwitchError))
         {
             severe = true;
-            return (zh ? $"⚠ 切换模型失败：{_modelSwitchError}" : $"⚠ Model switch failed: {_modelSwitchError}") + pausedNote;
+            return (zh ? $"⚠ 切换模型失败：{_modelSwitchError}" : Labels.Ko($"⚠ Model switch failed: {_modelSwitchError}", $"⚠ 모델 전환 실패: {_modelSwitchError}")) + pausedNote;
         }
         if (!_client.Connected)
         {
@@ -658,24 +721,24 @@ public sealed class AdvisorLoop : IDisposable
             {
                 return (zh
                     ? $"⚠ 角色与模型不匹配：当前【{runName}】，已手动固定【{modelName}】模型（{fileNote}）— 请按 {_cfg.SettingsKey} 切回自动或更换模型"
-                    : $"⚠ Character/model mismatch: playing [{runName}] with pinned [{modelName}] model ({fileNote}) — press {_cfg.SettingsKey} to switch or restore Auto") + pausedNote;
+                    : Labels.Ko($"⚠ Character/model mismatch: playing [{runName}] with pinned [{modelName}] model ({fileNote}) — press {_cfg.SettingsKey} to switch or restore Auto", $"⚠ 캐릭터와 모델 불일치: 현재 [{runName}], 수동 고정된 [{modelName}] 모델 ({fileNote}) — {_cfg.SettingsKey}로 모델을 바꾸거나 자동으로 되돌리세요")) + pausedNote;
             }
             if (!string.IsNullOrEmpty(_autoSwitchError))
             {
                 return (zh
                     ? $"⚠ 自动切换【{runName}】模型失败：{_autoSwitchError}（当前仍使用【{modelName}】模型）"
-                    : $"⚠ Auto-switch for [{runName}] failed: {_autoSwitchError} (still using [{modelName}] model)") + pausedNote;
+                    : Labels.Ko($"⚠ Auto-switch for [{runName}] failed: {_autoSwitchError} (still using [{modelName}] model)", $"⚠ [{runName}] 모델 자동 전환 실패: {_autoSwitchError} (아직 [{modelName}] 모델 사용 중)")) + pausedNote;
             }
             return (zh
                 ? $"⚠ 角色与模型不匹配：当前【{runName}】，模型目录未找到对应权重，当前使用【{modelName}】模型 — 请放入对应 .pt 或按 {_cfg.SettingsKey} 手动切换"
-                : $"⚠ Character/model mismatch: playing [{runName}], no matching .pt in models/ (using [{modelName}] model) — add {runName} .pt or press {_cfg.SettingsKey}") + pausedNote;
+                : Labels.Ko($"⚠ Character/model mismatch: playing [{runName}], no matching .pt in models/ (using [{modelName}] model) — add {runName} .pt or press {_cfg.SettingsKey}", $"⚠ 캐릭터와 모델 불일치: 현재 [{runName}], 모델 폴더에 맞는 .pt 없음 ([{modelName}] 모델 사용 중) — {runName} .pt를 넣거나 {_cfg.SettingsKey}를 누르세요")) + pausedNote;
         }
         if (!string.IsNullOrEmpty(_autoSwitchError) && !string.IsNullOrEmpty(runChar))
         {
             severe = false;
             return zh
                 ? $"⚠ 自动切换模型异常：{_autoSwitchError}"
-                : $"⚠ Auto-switch warning: {_autoSwitchError}";
+                : Labels.Ko($"⚠ Auto-switch warning: {_autoSwitchError}", $"⚠ 모델 자동 전환 경고: {_autoSwitchError}");
         }
         return null;
     }
@@ -715,6 +778,53 @@ public sealed class AdvisorLoop : IDisposable
             severe);
     }
 
+    /// <summary>
+    /// Each auto-play hotkey toggles its own scope: pressing it while that scope is active turns auto-play OFF,
+    /// otherwise auto-play turns ON in (or switches to) that scope.
+    /// </summary>
+    private void ToggleAutoPlayScope(AutoPlayScope scope)
+    {
+        if (_autoPlay.Enabled && _autoPlay.Scope == scope)
+        {
+            _autoPlay.Enabled = false;
+        }
+        else
+        {
+            _autoPlay.Enabled = true;
+            _autoPlay.Scope = scope;
+        }
+        _autoPlay.ResetPending();
+        _autoPlayWarning = "";
+        _autoPlayMismatchPaused = _autoPlay.Enabled && IsSevereCharacterMismatch();
+        RefreshBackgroundGuard();
+        Log.Info("hotkey auto-play -> " + (_autoPlay.Enabled ? "ON [" + _autoPlay.Scope + "]" : "OFF") + (_autoPlayMismatchPaused ? " (paused: mismatch)" : ""));
+        _settings.RefreshFromConfig();
+        ConnectionStatus(null);
+        Render();
+    }
+
+    private string AutoBadgeText()
+    {
+        bool zh = Labels.Chinese;
+        switch (_autoPlay.Scope)
+        {
+            case AutoPlayScope.CombatOnly:
+                return _autoPlay.WaitingForPlayer
+                    ? (zh ? "仅战斗自动(等待玩家)" : Labels.Ko("AUTO: COMBAT ONLY (your turn)", "자동: 전투만 (내 차례)"))
+                    : (zh ? "仅战斗自动" : Labels.Ko("AUTO: COMBAT ONLY", "자동: 전투만"));
+            case AutoPlayScope.NonCombatOnly:
+                return _autoPlay.WaitingForPlayer
+                    ? (zh ? "战斗手动(等待玩家)" : Labels.Ko("AUTO: NO COMBAT (your fight)", "자동: 전투 제외 (직접 전투)"))
+                    : (zh ? "战斗手动" : Labels.Ko("AUTO: NO COMBAT", "자동: 전투 제외"));
+            case AutoPlayScope.Custom:
+                return _autoPlay.WaitingForPlayer
+                    ? (zh ? "自定义自动(等待玩家)" : Labels.Ko("AUTO: CUSTOM (your turn)", "자동: 선택 범위 (내 차례)"))
+                    : (zh ? "自定义自动" : Labels.Ko("AUTO: CUSTOM", "자동: 선택 범위"));
+            default:
+                return zh ? "自动运行" : Labels.Ko("AUTO", "자동 플레이");
+        }
+    }
+
     private void Keys()
     {
         bool h = Input.IsKeyPressed(_highlightKey);
@@ -723,45 +833,56 @@ public sealed class AdvisorLoop : IDisposable
         bool a = Input.IsKeyPressed(_assistKey);
         bool ap = Input.IsKeyPressed(_autoplayKey);
         bool st = Input.IsKeyPressed(_settingsKey);
+        bool co = Input.IsKeyPressed(_combatOnlyKey);
+        bool nc = Input.IsKeyPressed(_nonCombatKey);
+        bool cu = Input.IsKeyPressed(_customKey);
 
-        if (h && !_highlightDown)
+        // While a hotkey is being re-bound in Settings, key presses must not trigger any action.
+        if (!_settings.SuppressHotkeys)
         {
-            _marks.Enabled = !_marks.Enabled;
-            _cfg.HighlightEnabled = _marks.Enabled;
-            _cfg.Save(_configPath);
-            _lastMarked = -1;
-            _settings.RefreshFromConfig();
-            Render();
-        }
-        if (t && !_toggleDown)
-        {
-            _hud.Toggle();
-            Render();
-        }
-        if (d && !_detailDown)
-        {
-            _hud.ToggleDetail();
-            Render();
-        }
-        if (a && !_assistDown && _cfg.AssistClickEnabled)
-        {
-            AssistTop();
-        }
-        if (ap && !_autoplayDown)
-        {
-            _autoPlay.Enabled = !_autoPlay.Enabled;
-            _autoPlay.ResetPending();
-            _autoPlayWarning = "";
-            _autoPlayMismatchPaused = _autoPlay.Enabled && IsSevereCharacterMismatch();
-            RefreshBackgroundGuard();
-            Log.Info("hotkey auto-play -> " + (_autoPlay.Enabled ? "ON" : "OFF") + (_autoPlayMismatchPaused ? " (paused: mismatch)" : ""));
-            _settings.RefreshFromConfig();
-            ConnectionStatus(null);
-            Render();
-        }
-        if (st && !_settingsDown)
-        {
-            _settings.Toggle();
+            if (h && !_highlightDown)
+            {
+                _marks.Enabled = !_marks.Enabled;
+                _cfg.HighlightEnabled = _marks.Enabled;
+                _cfg.Save(_configPath);
+                _lastMarked = -1;
+                _settings.RefreshFromConfig();
+                Render();
+            }
+            if (t && !_toggleDown)
+            {
+                _hud.Toggle();
+                Render();
+            }
+            if (d && !_detailDown)
+            {
+                _hud.ToggleDetail();
+                Render();
+            }
+            if (a && !_assistDown && _cfg.AssistClickEnabled)
+            {
+                AssistTop();
+            }
+            if (ap && !_autoplayDown)
+            {
+                ToggleAutoPlayScope(AutoPlayScope.All);
+            }
+            if (co && !_combatOnlyDown)
+            {
+                ToggleAutoPlayScope(AutoPlayScope.CombatOnly);
+            }
+            if (nc && !_nonCombatDown)
+            {
+                ToggleAutoPlayScope(AutoPlayScope.NonCombatOnly);
+            }
+            if (cu && !_customDown)
+            {
+                ToggleAutoPlayScope(AutoPlayScope.Custom);
+            }
+            if (st && !_settingsDown)
+            {
+                _settings.Toggle();
+            }
         }
 
         _highlightDown = h;
@@ -770,9 +891,11 @@ public sealed class AdvisorLoop : IDisposable
         _assistDown = a;
         _autoplayDown = ap;
         _settingsDown = st;
+        _combatOnlyDown = co;
+        _nonCombatDown = nc;
+        _customDown = cu;
     }
 
-    /// <summary>Applies the recommended action of the current decision (only when assist_click_enabled is true).</summary>
     public bool AssistTop()
     {
         JsonObject? reply = AskReply;
@@ -789,6 +912,7 @@ public sealed class AdvisorLoop : IDisposable
         {
             return false;
         }
+        _aiActed = true;
         Assist(d, row);
         return true;
     }
@@ -800,6 +924,8 @@ public sealed class AdvisorLoop : IDisposable
         _shownSerial = -1;
         _reply = null;
         _runPwin = null;
+        _choices.ResetRun();
+        _aiActed = false;
         _topBarWinRate.SetWinRate(null);
         _shownActions.Clear();
         _shownLabels.Clear();
@@ -835,7 +961,7 @@ public sealed class AdvisorLoop : IDisposable
             _shownState = r.State;
             if (r.State == ScanState.Multiplayer)
             {
-                _hud.SetStatus(Labels.Chinese ? "多人对局：暂不支持" : "multiplayer run: not supported");
+                _hud.SetStatus(Labels.Chinese ? "多人对局：暂不支持" : Labels.Ko("multiplayer run: not supported", "멀티플레이는 지원하지 않습니다"));
                 _hud.SetQuickActions(null);
             }
             else if (!_client.Connected)
@@ -845,7 +971,7 @@ public sealed class AdvisorLoop : IDisposable
             else
             {
                 UpdateHeaderModel();
-                string readyText = Labels.Chinese ? "本地 AI 已就绪 · 等待对局开始" : "AI server ready · waiting for a run";
+                string readyText = Labels.Chinese ? "本地 AI 已就绪 · 等待对局开始" : Labels.Ko("AI server ready · waiting for a run", "AI 서버 준비됨 · 게임 시작 대기 중");
                 _hud.SetStatus(!string.IsNullOrEmpty(_autoPlayWarning) ? _autoPlayWarning : readyText);
                 _hud.SetQuickActions(null);
             }
@@ -861,7 +987,7 @@ public sealed class AdvisorLoop : IDisposable
             AskDecision = null;
             _marks.Clear();
             _lastMarked = -1;
-            ConnectionStatus(Labels.Chinese ? "等待中 · " + BusyText(r.Note) : "waiting · " + r.Note);
+            ConnectionStatus(Labels.Chinese ? "等待中 · " + BusyText(r.Note) : Labels.Korean ? "대기 중 · " + BusyTextKo(r.Note) : "waiting · " + r.Note);
             UpdateMismatchWarning();
             return;
         }
@@ -941,6 +1067,10 @@ public sealed class AdvisorLoop : IDisposable
             _askedOpen = true;
             _askedReply = null;
             _prevAction = -1;
+            _aiActed = false;
+            RunState? askedRun = RunManager.Instance.DebugOnlyGetState();
+            _askedAct = askedRun == null ? 0 : askedRun.CurrentActIndex + 1;
+            _askedFloor = askedRun == null ? 0 : askedRun.TotalFloor;
         }
         else
         {
@@ -977,10 +1107,52 @@ public sealed class AdvisorLoop : IDisposable
             : InputLog.Match(_asked, InputLog.Events);
         InputLog.Events.Clear();
         _prevAction = action;
+        try
+        {
+            RecordManualChoice(action);
+        }
+        catch (Exception e)
+        {
+            Log.Warn("choice record failed: " + e.Message);
+        }
         if (_cfg.LogDecisions)
         {
             DecisionLog(action);
         }
+    }
+
+    /// <summary>Compares a decision the player made by hand with the advisor's top recommendation.</summary>
+    private void RecordManualChoice(int action)
+    {
+        if (!_cfg.ChoiceLogEnabled || _aiActed || action < 0 || action >= _askedLabels.Count)
+        {
+            return;
+        }
+        if (_askedReply?["actions"] is not JsonArray acts || acts.Count == 0)
+        {
+            return;
+        }
+        int topRow = (int)acts[0]!["row"]!;
+        if (topRow < 0 || topRow >= _askedLabels.Count)
+        {
+            return;
+        }
+        double? aiProb = Num(acts[0]!["prob"]);
+        double? myProb = null;
+        foreach (JsonNode? n in acts)
+        {
+            if (n != null && (int)n["row"]! == action)
+            {
+                myProb = Num(n["prob"]);
+                break;
+            }
+        }
+        string mine = _askedLabels[action];
+        string ai = _askedLabels[topRow];
+        // Duplicate cards are separate rows with the same label: picking either copy agrees with the AI.
+        bool agree = action == topRow || string.Equals(mine, ai, StringComparison.Ordinal);
+        _choices.Record(_session + "-" + _lastEpisode, _askedAct, _askedFloor, Labels.Kind(_askedKind), mine, ai, agree,
+            myProb, aiProb, Num(_askedReply["pwin"]));
     }
 
     private int SelectionStep(ScanResult now)
@@ -1134,7 +1306,7 @@ public sealed class AdvisorLoop : IDisposable
                         _reply = null;
                         _serverError = Labels.Chinese
                             ? $"观测协议不匹配 (reset_flags={rf})：请确认 SpireAdvisor Mod 与本地推理服务已同步更新到同一版本"
-                            : $"Frame schema mismatch (reset_flags={rf}): ensure SpireAdvisor mod and inference server are updated to the same version";
+                            : Labels.Ko($"Frame schema mismatch (reset_flags={rf}): ensure SpireAdvisor mod and inference server are updated to the same version", $"프레임 형식 불일치 (reset_flags={rf}): SpireAdvisor 모드와 추론 서버를 같은 버전으로 맞추세요");
                         UpdateHeaderModel();
                         UpdateMismatchWarning();
                         ConnectionStatus(null);
@@ -1165,7 +1337,7 @@ public sealed class AdvisorLoop : IDisposable
         {
             _shownSerial = serial;
             _reply = null;
-            _serverError = (Labels.Chinese ? "推理服务报错: " : "server error: ") + (string?)reply["error"];
+            _serverError = (Labels.Chinese ? "推理服务报错: " : Labels.Ko("server error: ", "서버 오류: ")) + (string?)reply["error"];
             UpdateHeaderModel();
             UpdateMismatchWarning();
             ConnectionStatus(null);
@@ -1195,9 +1367,9 @@ public sealed class AdvisorLoop : IDisposable
             {
                 bool waitingInfer = _shownState is ScanState.Ask or ScanState.Auto && (_shownSerial != _serial || _reply == null);
                 status = !string.IsNullOrEmpty(_serverError) ? _serverError
-                    : _modelSwitching ? (Labels.Chinese ? "⏳ 正在切换并加载模型…" : "⏳ Switching & loading model…")
-                    : waitingInfer ? (Labels.Chinese ? "⏳ 正在推理 / 切换模型…" : "⏳ Thinking / switching model…")
-                    : _autoPlayMismatchPaused ? (Labels.Chinese ? "⏸ 自动爬塔已暂停：角色与模型不匹配（切换匹配模型后自动恢复）" : "⏸ Auto-Play paused: character/model mismatch (resumes once matched)")
+                    : _modelSwitching ? (Labels.Chinese ? "⏳ 正在切换并加载模型…" : Labels.Ko("⏳ Switching & loading model…", "⏳ 모델 전환·불러오는 중…"))
+                    : waitingInfer ? (Labels.Chinese ? "⏳ 正在推理 / 切换模型…" : Labels.Ko("⏳ Thinking / switching model…", "⏳ 계산 중 / 모델 전환 중…"))
+                    : _autoPlayMismatchPaused ? (Labels.Chinese ? "⏸ 自动爬塔已暂停：角色与模型不匹配（切换匹配模型后自动恢复）" : Labels.Ko("⏸ Auto-Play paused: character/model mismatch (resumes once matched)", "⏸ 자동 플레이 일시정지: 캐릭터와 모델 불일치 (맞는 모델이 되면 재개)"))
                     : !string.IsNullOrEmpty(_autoPlayWarning) ? _autoPlayWarning
                     : null;
             }
@@ -1210,7 +1382,7 @@ public sealed class AdvisorLoop : IDisposable
         if (srv == null)
         {
             _hud.SetQuickActions(null);
-            _hud.SetStatus((zh ? "未连接推理服务（自动重连中）" : "inference server not connected (retrying) ") + _cfg.ServerHost + ":" + _cfg.ServerPort);
+            _hud.SetStatus((zh ? "未连接推理服务（自动重连中）" : Labels.Ko("inference server not connected (retrying) ", "추론 서버에 연결되지 않음 (재시도 중) ")) + _cfg.ServerHost + ":" + _cfg.ServerPort);
             return;
         }
 
@@ -1219,31 +1391,31 @@ public sealed class AdvisorLoop : IDisposable
             case ManagedServerState.WaitingForModels:
                 _hud.SetStatus(zh
                     ? "未找到模型权重 (.pt)：请从 GitHub 下载角色权重放入 models 目录（放好后几秒内自动启动，无需重启游戏）"
-                    : "No .pt model weights found: download weights from GitHub into the models folder (auto-starts in seconds, no restart needed)");
+                    : Labels.Ko("No .pt model weights found: download weights from GitHub into the models folder (auto-starts in seconds, no restart needed)", "모델(.pt) 파일이 없습니다: GitHub에서 받아 모델 폴더에 넣으세요 (몇 초 안에 자동 시작, 재시작 불필요)"));
                 _hud.SetQuickActions(new (string, Action)[]
                 {
-                    (zh ? "📂 打开模型目录" : "📂 Open Models Folder", srv.OpenModelsFolder),
-                    (zh ? "🌐 下载模型" : "🌐 Download Models", srv.OpenDownloadPage),
+                    (zh ? "📂 打开模型目录" : Labels.Ko("📂 Open Models Folder", "📂 모델 폴더 열기"), srv.OpenModelsFolder),
+                    (zh ? "🌐 下载模型" : Labels.Ko("🌐 Download Models", "🌐 모델 내려받기"), srv.OpenDownloadPage),
                 });
                 break;
 
             case ManagedServerState.InstallingPython:
                 _hud.SetStatus(zh
                     ? "首次启动：未检测到本机 Python，正在自动下载绿色便携版 Python 3.11（仅约 11 MB，免安装不改系统）…"
-                    : "First-time setup: downloading portable Python 3.11 (~11 MB, isolated, no system install)…");
+                    : Labels.Ko("First-time setup: downloading portable Python 3.11 (~11 MB, isolated, no system install)…", "첫 설정: 휴대용 Python 3.11 내려받는 중 (약 11MB, 시스템에 설치하지 않음)…"));
                 _hud.SetQuickActions(new (string, Action)[]
                 {
-                    (zh ? "📄 查看进度日志" : "📄 View Setup Log", srv.OpenLogFile),
+                    (zh ? "📄 查看进度日志" : Labels.Ko("📄 View Setup Log", "📄 설정 로그 보기"), srv.OpenLogFile),
                 });
                 break;
 
             case ManagedServerState.CreatingVenv:
                 _hud.SetStatus(zh
                     ? "首次启动：正在自动创建独立 Python 虚拟环境，请稍候…"
-                    : "First-time setup: creating isolated Python environment…");
+                    : Labels.Ko("First-time setup: creating isolated Python environment…", "첫 설정: 독립 Python 환경 만드는 중…"));
                 _hud.SetQuickActions(new (string, Action)[]
                 {
-                    (zh ? "📄 查看进度日志" : "📄 View Setup Log", srv.OpenLogFile),
+                    (zh ? "📄 查看进度日志" : Labels.Ko("📄 View Setup Log", "📄 설정 로그 보기"), srv.OpenLogFile),
                 });
                 break;
 
@@ -1253,13 +1425,13 @@ public sealed class AdvisorLoop : IDisposable
                     _hud.SetStatus(string.IsNullOrEmpty(prog)
                         ? (zh
                             ? "首次启动：正在安装 PyTorch / NumPy（自动测速选源，仅首次需 1~3 分钟）…"
-                            : "First-time setup: installing PyTorch / NumPy (auto-selecting fastest mirror)…")
+                            : Labels.Ko("First-time setup: installing PyTorch / NumPy (auto-selecting fastest mirror)…", "첫 설정: PyTorch / NumPy 설치 중 (가장 빠른 서버 자동 선택)…"))
                         : (zh
                             ? $"首次启动：{prog}"
-                            : $"First-time setup: {prog}"));
+                            : Labels.Ko($"First-time setup: {prog}", $"첫 설정: {prog}")));
                     _hud.SetQuickActions(new (string, Action)[]
                     {
-                        (zh ? "📄 查看进度日志" : "📄 View Setup Log", srv.OpenLogFile),
+                        (zh ? "📄 查看进度日志" : Labels.Ko("📄 View Setup Log", "📄 설정 로그 보기"), srv.OpenLogFile),
                     });
                     break;
                 }
@@ -1268,7 +1440,7 @@ public sealed class AdvisorLoop : IDisposable
             case ManagedServerState.Idle:
                 _hud.SetStatus(zh
                     ? "正在自动启动本地 AI 推理服务并加载模型…"
-                    : "Starting local AI inference server & loading model…");
+                    : Labels.Ko("Starting local AI inference server & loading model…", "로컬 AI 추론 서버 시작·모델 불러오는 중…"));
                 _hud.SetQuickActions(null);
                 break;
 
@@ -1276,44 +1448,44 @@ public sealed class AdvisorLoop : IDisposable
                 _client.WakeReconnect();
                 _hud.SetStatus(zh
                     ? "本地 AI 推理服务已就绪，正在连接…"
-                    : "Local AI inference server ready, connecting…");
+                    : Labels.Ko("Local AI inference server ready, connecting…", "로컬 AI 추론 서버 준비됨, 연결 중…"));
                 _hud.SetQuickActions(null);
                 break;
 
             case ManagedServerState.NoPython:
                 _hud.SetStatus(zh
                     ? "未检测到 Python 3.10+：请安装 Python 3.11/3.12（务必勾选 Add python.exe to PATH）后点击重试"
-                    : "Python 3.10+ not found: install Python 3.11/3.12 (check 'Add to PATH') then click Retry");
+                    : Labels.Ko("Python 3.10+ not found: install Python 3.11/3.12 (check 'Add to PATH') then click Retry", "Python 3.10 이상이 없습니다: Python 3.11/3.12를 설치('Add to PATH' 체크)한 뒤 재시도를 누르세요"));
                 _hud.SetQuickActions(new (string, Action)[]
                 {
-                    (zh ? "🌐 下载 Python" : "🌐 Get Python", srv.OpenPythonDownloadPage),
-                    (zh ? "🔄 重试" : "🔄 Retry", srv.RequestRestart),
-                    (zh ? "📄 日志" : "📄 Log", srv.OpenLogFile),
+                    (zh ? "🌐 下载 Python" : Labels.Ko("🌐 Get Python", "🌐 Python 받기"), srv.OpenPythonDownloadPage),
+                    (zh ? "🔄 重试" : Labels.Ko("🔄 Retry", "🔄 재시도"), srv.RequestRestart),
+                    (zh ? "📄 日志" : Labels.Ko("📄 Log", "📄 로그"), srv.OpenLogFile),
                 });
                 break;
 
             case ManagedServerState.InstallFailed:
             case ManagedServerState.Failed:
                 string err = string.IsNullOrEmpty(srv.Detail) ? "" : $" ({srv.Detail})";
-                _hud.SetStatus((zh ? "本地推理服务启动失败" : "Local inference server failed") + err);
+                _hud.SetStatus((zh ? "本地推理服务启动失败" : Labels.Ko("Local inference server failed", "로컬 추론 서버 시작 실패")) + err);
                 _hud.SetQuickActions(new (string, Action)[]
                 {
-                    (zh ? "🔄 重试" : "🔄 Retry", srv.RequestRestart),
-                    (zh ? "📂 模型目录" : "📂 Models", srv.OpenModelsFolder),
-                    (zh ? "📄 查看日志" : "📄 View Log", srv.OpenLogFile),
+                    (zh ? "🔄 重试" : Labels.Ko("🔄 Retry", "🔄 재시도"), srv.RequestRestart),
+                    (zh ? "📂 模型目录" : Labels.Ko("📂 Models", "📂 모델 폴더"), srv.OpenModelsFolder),
+                    (zh ? "📄 查看日志" : Labels.Ko("📄 View Log", "📄 로그 보기"), srv.OpenLogFile),
                 });
                 break;
 
             case ManagedServerState.NoServerFiles:
                 _hud.SetStatus(zh
                     ? "未找到内置推理服务文件 (server/)，请手动启动推理服务或重新订阅最新工坊版本"
-                    : "Bundled server/ files not found; start inference server manually or re-subscribe Workshop");
+                    : Labels.Ko("Bundled server/ files not found; start inference server manually or re-subscribe Workshop", "모드에 포함된 server/ 파일이 없습니다. 추론 서버를 직접 실행하거나 모드를 다시 설치하세요"));
                 _hud.SetQuickActions(null);
                 break;
 
             default:
                 _hud.SetQuickActions(null);
-                _hud.SetStatus((zh ? "未连接推理服务（自动重连中）" : "inference server not connected (retrying) ") + _cfg.ServerHost + ":" + _cfg.ServerPort);
+                _hud.SetStatus((zh ? "未连接推理服务（自动重连中）" : Labels.Ko("inference server not connected (retrying) ", "추론 서버에 연결되지 않음 (재시도 중) ")) + _cfg.ServerHost + ":" + _cfg.ServerPort);
                 break;
         }
     }
@@ -1332,13 +1504,13 @@ public sealed class AdvisorLoop : IDisposable
             }
         }
         string modePrefix = string.Equals(_liveSelectionMode, "manual", StringComparison.OrdinalIgnoreCase)
-            ? (Labels.Chinese ? "[手动] " : "[Pin] ")
+            ? (Labels.Chinese ? "[手动] " : Labels.Ko("[Pin] ", "[고정] "))
             : "";
         string autoBadge = !_autoPlay.Enabled
             ? ""
             : _autoPlayMismatchPaused
-                ? (Labels.Chinese ? " · 自动暂停(不匹配)" : " · AUTO PAUSED")
-                : (Labels.Chinese ? " · 自动运行" : " · AUTO");
+                ? (Labels.Chinese ? " · 自动暂停(不匹配)" : Labels.Ko(" · AUTO PAUSED", " · 자동 일시정지"))
+                : " · " + AutoBadgeText();
         if (!string.IsNullOrEmpty(modelLabel))
         {
             _hud.SetModel(modePrefix + modelLabel + (modelVer > 0 ? " · v" + modelVer : "") + autoBadge);
@@ -1346,8 +1518,8 @@ public sealed class AdvisorLoop : IDisposable
         else if (_autoPlay.Enabled)
         {
             _hud.SetModel(_autoPlayMismatchPaused
-                ? (Labels.Chinese ? "自动暂停(不匹配)" : "AUTO PAUSED")
-                : (Labels.Chinese ? "自动运行" : "AUTO"));
+                ? (Labels.Chinese ? "自动暂停(不匹配)" : Labels.Ko("AUTO PAUSED", "자동 일시정지"))
+                : AutoBadgeText());
         }
         else
         {
@@ -1368,15 +1540,15 @@ public sealed class AdvisorLoop : IDisposable
         string? uxEv = reply?["ux_guard_event"]?.GetValue<string>();
         string uxNote = uxEv switch
         {
-            "poison_lethal" => Labels.Chinese ? " · [UXGuard 毒杀收尾]" : " · [UXGuard poison lethal]",
-            "reward_reopen" => Labels.Chinese ? " · [UXGuard 防重开]" : " · [UXGuard no-reopen]",
-            "pointless_potion_discard" => Labels.Chinese ? " · [UXGuard 防弃药]" : " · [UXGuard keep potion]",
-            "trial_double_down" => Labels.Chinese ? " · [UXGuard 拦截审判弃局]" : " · [UXGuard blocked Trial abandon]",
-            "reward_relic_order" or "relic_before_card" => Labels.Chinese ? " · [UXGuard 先领遗物再选牌]" : " · [UXGuard claim relic first]",
+            "poison_lethal" => Labels.Chinese ? " · [UXGuard 毒杀收尾]" : Labels.Ko(" · [UXGuard poison lethal]", " · [UXGuard 독 킬각]"),
+            "reward_reopen" => Labels.Chinese ? " · [UXGuard 防重开]" : Labels.Ko(" · [UXGuard no-reopen]", " · [UXGuard 보상 다시 열지 않음]"),
+            "pointless_potion_discard" => Labels.Chinese ? " · [UXGuard 防弃药]" : Labels.Ko(" · [UXGuard keep potion]", " · [UXGuard 포션 보존]"),
+            "trial_double_down" => Labels.Chinese ? " · [UXGuard 拦截审判弃局]" : Labels.Ko(" · [UXGuard blocked Trial abandon]", " · [UXGuard 재판 포기 차단]"),
+            "reward_relic_order" or "relic_before_card" => Labels.Chinese ? " · [UXGuard 先领遗物再选牌]" : Labels.Ko(" · [UXGuard claim relic first]", " · [UXGuard 유물 먼저 획득]"),
             _ => "",
         };
         _hud.SetContext((_shownState == ScanState.Auto
-            ? kind + (Labels.Chinese ? " · 自动推进（训练时不询问模型）" : " · auto-advanced (not asked in training)")
+            ? kind + (Labels.Chinese ? " · 自动推进（训练时不询问模型）" : Labels.Ko(" · auto-advanced (not asked in training)", " · 자동 진행 (모델에 묻지 않는 단계)"))
             : kind + _contextLine) + uxNote);
         if (reply == null)
         {
@@ -1386,8 +1558,8 @@ public sealed class AdvisorLoop : IDisposable
                 pending.Add(new HudRow { Text = _shownLabels[i], Prob = 0, DeltaLogit = 0, Pending = true });
             }
             string waitFooter = _modelSwitching
-                ? (Labels.Chinese ? "切换模型中…" : "switching model…")
-                : (Labels.Chinese ? "推理中…" : "thinking…");
+                ? (Labels.Chinese ? "切换模型中…" : Labels.Ko("switching model…", "모델 전환 중…"))
+                : (Labels.Chinese ? "推理中…" : Labels.Ko("thinking…", "계산 중…"));
             _hud.SetRows(pending, Array.Empty<HudRow>(), "", waitFooter);
             if (_shownState == ScanState.Auto && !_settings.Visible && _shownAutoIndex >= 0 && _shownAutoIndex < _shownActions.Count)
             {
@@ -1399,6 +1571,24 @@ public sealed class AdvisorLoop : IDisposable
         double? pwin = Num(reply["pwin"]);
         if (pwin.HasValue)
         {
+            bool popupHere = _askedKind switch
+            {
+                DecisionKind.Combat => _cfg.WinratePopupCombat,
+                DecisionKind.Map => _cfg.WinratePopupMap,
+                DecisionKind.CardReward or DecisionKind.CardSelect or DecisionKind.Bundle => _cfg.WinratePopupCard,
+                DecisionKind.Reward or DecisionKind.Treasure => _cfg.WinratePopupRelic,
+                _ => _cfg.WinratePopupOther,
+            };
+            if (_runPwin.HasValue && _cfg.WinratePopupEnabled && popupHere)
+            {
+                double deltaPp = (pwin.Value - _runPwin.Value) * 100.0;
+                if (Math.Abs(deltaPp) >= Math.Max(0.1, _cfg.WinratePopupMinPp))
+                {
+                    _winPopup.Show(deltaPp, _topBarWinRate.PopupAnchor);
+                    _topBarWinRate.Flash(deltaPp < 0);
+                }
+            }
+            _choices.OnPwin(pwin.Value);
             _runPwin = pwin;
             _topBarWinRate.SetWinRate(_runPwin);
         }
@@ -1436,7 +1626,7 @@ public sealed class AdvisorLoop : IDisposable
             HudRow h = merged[i].row;
             if (merged[i].count > 1)
             {
-                h.Text += Labels.Chinese ? $"（同牌{merged[i].count}张）" : $" ({merged[i].count} copies)";
+                h.Text += Labels.Chinese ? $"（同牌{merged[i].count}张）" : Labels.Ko($" ({merged[i].count} copies)", $" ({merged[i].count}장)");
             }
             h.Best = i == 0 && _shownState == ScanState.Ask;
             int first = merged[i].first;
@@ -1452,7 +1642,9 @@ public sealed class AdvisorLoop : IDisposable
         }
         string footer = Labels.Chinese
             ? $"熵 {Num(reply["entropy"]):0.00} (归一 {Num(reply["entropy_norm"]):0.00}) · 合法动作 {acts.Count} · 步 {_step} · 编码 {_encodeMs:0.0} ms"
-            : $"entropy {Num(reply["entropy"]):0.00} (norm {Num(reply["entropy_norm"]):0.00}) · {acts.Count} legal · step {_step} · encode {_encodeMs:0.0} ms";
+            : Labels.Korean
+                ? $"엔트로피 {Num(reply["entropy"]):0.00} (정규화 {Num(reply["entropy_norm"]):0.00}) · 가능한 행동 {acts.Count} · 스텝 {_step} · 인코딩 {_encodeMs:0.0} ms"
+                : $"entropy {Num(reply["entropy"]):0.00} (norm {Num(reply["entropy_norm"]):0.00}) · {acts.Count} legal · step {_step} · encode {_encodeMs:0.0} ms";
         _hud.SetRows(rows, extra, "", footer);
         MarkOnGameUi(merged);
     }
@@ -1507,18 +1699,39 @@ public sealed class AdvisorLoop : IDisposable
     {
         bool zh = Labels.Chinese;
         RunState? run = d.Episode?.Run;
-        string floor = run == null ? "" : (zh ? $" · 第{run.CurrentActIndex + 1}幕 {run.TotalFloor}层" : $" · act {run.CurrentActIndex + 1} floor {run.TotalFloor}");
+        string floor = run == null ? "" : (zh ? $" · 第{run.CurrentActIndex + 1}幕 {run.TotalFloor}层" : Labels.Ko($" · act {run.CurrentActIndex + 1} floor {run.TotalFloor}", $" · {run.CurrentActIndex + 1}막 {run.TotalFloor}층"));
         if (d.Context is CombatContext cc && cc.State != null)
         {
             var pcs = run?.Players[0].PlayerCombatState;
-            return floor + (zh ? $" · 回合 {cc.State.RoundNumber}" : $" · turn {cc.State.RoundNumber}") + (pcs != null ? (zh ? $" · 能量 {pcs.Energy}" : $" · energy {pcs.Energy}") : "");
+            return floor + (zh ? $" · 回合 {cc.State.RoundNumber}" : Labels.Ko($" · turn {cc.State.RoundNumber}", $" · {cc.State.RoundNumber}턴")) + (pcs != null ? (zh ? $" · 能量 {pcs.Energy}" : Labels.Ko($" · energy {pcs.Energy}", $" · 에너지 {pcs.Energy}")) : "");
         }
         if (d.Context is CardSelectContext sc)
         {
-            return floor + (zh ? $" · 已选 {sc.Picked.Count}/{sc.MaxSelect}" : $" · picked {sc.Picked.Count}/{sc.MaxSelect}");
+            return floor + (zh ? $" · 已选 {sc.Picked.Count}/{sc.MaxSelect}" : Labels.Ko($" · picked {sc.Picked.Count}/{sc.MaxSelect}", $" · 선택 {sc.Picked.Count}/{sc.MaxSelect}"));
         }
         return floor;
     }
+
+    private static string BusyTextKo(string note) => note switch
+    {
+        "EnemySide" => "적 턴",
+        "ExecutorRunning" or "QueueNotEmpty" or "busy" => "행동 처리 중",
+        "EndingPlayerTurn" => "턴 종료 중",
+        "room change" => "방 이동 중",
+        "popup" => "팝업",
+        "paused" => "일시정지",
+        "overlay" => "화면 열려 있음",
+        "event loading" => "이벤트 불러오는 중",
+        "rest" => "휴식 장소 연출 중",
+        "card select" => "카드 선택 준비 중",
+        "card reward" => "카드 보상 준비 중",
+        "crystal sphere" => "수정구 연출 중",
+        "selection screen opening" => "선택 화면 여는 중",
+        "reviving" => "부활 중",
+        "game over" => "게임 종료",
+        "hand selection" => "손패 선택 중",
+        _ => note,
+    };
 
     private static string BusyText(string note) => note switch
     {

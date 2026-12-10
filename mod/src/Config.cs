@@ -29,6 +29,31 @@ public sealed class Config
     [JsonPropertyName("toggle_key")] public string ToggleKey { get; set; } = "F8";
     [JsonPropertyName("assist_key")] public string AssistKey { get; set; } = "F9";
     [JsonPropertyName("autoplay_key")] public string AutoplayKey { get; set; } = "F10";
+    // Scoped auto-play: AI plays only combats (F4) / AI plays everything except combats (F5).
+    [JsonPropertyName("autoplay_combat_only_key")] public string AutoplayCombatOnlyKey { get; set; } = "F4";
+    [JsonPropertyName("autoplay_non_combat_key")] public string AutoplayNonCombatKey { get; set; } = "F5";
+    // Custom-scope auto-play (F3): AI plays only the categories ticked below.
+    [JsonPropertyName("autoplay_custom_key")] public string AutoplayCustomKey { get; set; } = "F3";
+    [JsonPropertyName("auto_scope_combat_normal")] public bool AutoCombatNormal { get; set; } = true;
+    [JsonPropertyName("auto_scope_combat_elite")] public bool AutoCombatElite { get; set; } = false;
+    [JsonPropertyName("auto_scope_combat_boss")] public bool AutoCombatBoss { get; set; } = false;
+    [JsonPropertyName("auto_scope_map")] public bool AutoMap { get; set; } = true;
+    [JsonPropertyName("auto_scope_card_reward")] public bool AutoCardReward { get; set; } = true;
+    [JsonPropertyName("auto_scope_rewards")] public bool AutoRewards { get; set; } = true;
+    [JsonPropertyName("auto_scope_shop")] public bool AutoShop { get; set; } = true;
+    [JsonPropertyName("auto_scope_event")] public bool AutoEvent { get; set; } = true;
+    [JsonPropertyName("auto_scope_rest")] public bool AutoRest { get; set; } = true;
+
+    // ---- Win-rate swing popup & manual-choice record ----
+    [JsonPropertyName("winrate_popup_enabled")] public bool WinratePopupEnabled { get; set; } = true;
+    [JsonPropertyName("winrate_popup_threshold_pp")] public double WinratePopupMinPp { get; set; } = 1.0;
+    // Where the swing number may appear (it never appears anywhere else).
+    [JsonPropertyName("winrate_popup_in_combat")] public bool WinratePopupCombat { get; set; } = true;
+    [JsonPropertyName("winrate_popup_in_card_select")] public bool WinratePopupCard { get; set; } = true;
+    [JsonPropertyName("winrate_popup_in_map")] public bool WinratePopupMap { get; set; } = true;
+    [JsonPropertyName("winrate_popup_in_relic")] public bool WinratePopupRelic { get; set; } = true;
+    [JsonPropertyName("winrate_popup_in_other")] public bool WinratePopupOther { get; set; } = false;
+    [JsonPropertyName("choice_log_enabled")] public bool ChoiceLogEnabled { get; set; } = true;
     [JsonPropertyName("settings_key")] public string SettingsKey { get; set; } = "F11";
 
     // ---- In-Game Highlight & Single-Step Assist ----
@@ -75,6 +100,7 @@ public sealed class Config
         SelectedModel = string.IsNullOrWhiteSpace(SelectedModel) ? "auto" : SelectedModel.Trim();
         HudScale = float.IsFinite(HudScale) ? Math.Clamp(HudScale, 0.65f, 1.8f) : 1.0f;
         TopN = Math.Clamp(TopN, 1, 16);
+        WinratePopupMinPp = double.IsFinite(WinratePopupMinPp) ? Math.Clamp(WinratePopupMinPp, 0.1, 20.0) : 1.0;
         HighlightTopK = Math.Clamp(HighlightTopK, 0, 16);
         AutoplayCharacter = string.IsNullOrWhiteSpace(AutoplayCharacter) ? "AUTO" : AutoplayCharacter.Trim().ToUpperInvariant();
         AutoplayAscension = Math.Clamp(AutoplayAscension, -1, 10);
