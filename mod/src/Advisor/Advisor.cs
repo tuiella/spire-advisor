@@ -1432,6 +1432,7 @@ public sealed class AdvisorLoop : IDisposable
             {
                 _lastChoiceMine = true;
                 _lastChoiceKind = _askedKind;
+                _lastChoiceAncient = _askedKind == DecisionKind.Event && AskedRelicOffer();
                 foreach (JsonNode? n in topActs)
                 {
                     if (n != null && (int)n["row"]! == action)
@@ -1567,6 +1568,8 @@ public sealed class AdvisorLoop : IDisposable
 
     /// <summary>Stores the resolved decision (options, percentages, what was picked) for the Feedback window.</summary>
     /// <summary>An event screen where the options are relics to pick from (an Ancient's offer).</summary>
+    private bool _lastChoiceAncient;
+
     private bool AskedRelicOffer()
     {
         int relics = 0;
@@ -2325,6 +2328,7 @@ public sealed class AdvisorLoop : IDisposable
                     DecisionKind.Map => _cfg.WinratePopupMap,
                     DecisionKind.CardReward or DecisionKind.CardSelect or DecisionKind.Bundle => _cfg.WinratePopupCard,
                     DecisionKind.Reward or DecisionKind.Treasure => _cfg.WinratePopupRelic,
+                    DecisionKind.Event when _lastChoiceAncient => _cfg.WinratePopupAncient || _cfg.WinratePopupOther,
                     _ => _cfg.WinratePopupOther,
                 };
                 if (_runPwin.HasValue && _cfg.WinratePopupEnabled && popupHere && (!_cfg.WinratePopupOnlyWhenDiffer || _lastChoiceDiffered))

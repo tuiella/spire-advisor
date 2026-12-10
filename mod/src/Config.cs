@@ -61,6 +61,7 @@ public sealed class Config
     [JsonPropertyName("winrate_popup_in_card_select")] public bool WinratePopupCard { get; set; } = true;
     [JsonPropertyName("winrate_popup_in_map")] public bool WinratePopupMap { get; set; } = true;
     [JsonPropertyName("winrate_popup_for_relic")] public bool WinratePopupRelic { get; set; } = false;
+    [JsonPropertyName("winrate_popup_for_ancient")] public bool WinratePopupAncient { get; set; } = true;
     [JsonPropertyName("winrate_popup_in_other")] public bool WinratePopupOther { get; set; } = false;
     // Hotkey layout version: 2 = Full Auto F3 / Auto Combat F4 / Manual Combat F5 / Custom unbound / Assist F2.
     [JsonPropertyName("key_layout")] public int KeyLayout { get; set; } = 0;
