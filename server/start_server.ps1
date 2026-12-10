@@ -376,9 +376,9 @@ function Install-PortablePython {
 
     New-Item -ItemType Directory -Force -Path $BaseDir | Out-Null
     $urls = @(
+        "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip",
         "https://mirrors.huaweicloud.com/python/3.11.9/python-3.11.9-embed-amd64.zip",
-        "https://mirrors.aliyun.com/python-release/windows/python-3.11.9-embed-amd64.zip",
-        "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip"
+        "https://mirrors.aliyun.com/python-release/windows/python-3.11.9-embed-amd64.zip"
     )
     # Official python.org SHA-256 for python-3.11.9-embed-amd64.zip (verified against release sigstore bundle)
     $expectedPySha256 = "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b"
@@ -480,9 +480,9 @@ from pathlib import Path
 
 UA = "SpireAdvisor/1.7"
 mirrors = [
+    "https://pypi.org/simple/pip/",
     "https://mirrors.aliyun.com/pypi/simple/pip/",
     "https://mirrors.cloud.tencent.com/pypi/simple/pip/",
-    "https://pypi.org/simple/pip/",
 ]
 whl_path = Path(sys.argv[1])
 site_pkgs = Path(sys.argv[2])
@@ -654,12 +654,12 @@ function Get-DefaultPyPiSources {
         }
     }
     $defaults = @(
+        @("官方 PyPI",  "https://pypi.org/simple/", "pypi.org"),
         @("阿里云镜像", "https://mirrors.aliyun.com/pypi/simple/", "mirrors.aliyun.com"),
         @("腾讯云镜像", "https://mirrors.cloud.tencent.com/pypi/simple/", "mirrors.cloud.tencent.com"),
         @("清华镜像",   "https://pypi.tuna.tsinghua.edu.cn/simple/", "pypi.tuna.tsinghua.edu.cn"),
         @("华为云镜像", "https://repo.huaweicloud.com/repository/pypi/simple/", "repo.huaweicloud.com"),
-        @("中科大镜像", "https://pypi.mirrors.ustc.edu.cn/simple/", "pypi.mirrors.ustc.edu.cn"),
-        @("官方 PyPI",  "https://pypi.org/simple/", "pypi.org")
+        @("中科大镜像", "https://pypi.mirrors.ustc.edu.cn/simple/", "pypi.mirrors.ustc.edu.cn")
     )
     foreach ($d in $defaults) {
         $list += @{
