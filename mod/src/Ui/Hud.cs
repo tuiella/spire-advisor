@@ -46,6 +46,12 @@ public sealed class Hud
     private readonly Button _detailBtn;
     private readonly Button _hideBtn;
     private readonly Button _eyeBtn;
+    private readonly Button _feedbackBtn;
+    private readonly Button _miniFeedbackBtn;
+    private readonly HBoxContainer _mini;
+
+    /// <summary>Called by the Feedback buttons (HUD header and next to the eye icon).</summary>
+    public Action? FeedbackRequested;
     private readonly Button _settingsBtn;
     private readonly Label _win;
     private readonly Label _value;
@@ -125,6 +131,8 @@ public sealed class Hud
         _model.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _model.ClipText = true;
         _model.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _feedbackBtn = MakeHeaderButton(head, "");
+        _feedbackBtn.Pressed += () => FeedbackRequested?.Invoke();
         _detailBtn = MakeHeaderButton(head, "");
         _detailBtn.Pressed += () => DetailRequested?.Invoke();
         _hideBtn = MakeHeaderButton(head, "");
@@ -209,12 +217,17 @@ public sealed class Hud
         _panel.Position = position;
         _panel.CustomMinimumSize = new Vector2(520 * scale, 0);
         // Eye icon: the only thing left on screen while the HUD is hidden; click to bring it back.
-        _eyeBtn = MakeHeaderButton(_layer, "👁");
+        _mini = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _mini.AddThemeConstantOverride("separation", (int)(6 * scale));
+        _mini.Modulate = new Color(1f, 1f, 1f, 0.85f);
+        _layer.AddChild(_mini);
+        _eyeBtn = MakeHeaderButton(_mini, "👁");
         _eyeBtn.AddThemeFontSizeOverride("font_size", Math.Max(12, (int)(17 * scale)));
-        _eyeBtn.Modulate = new Color(1f, 1f, 1f, 0.80f);
-        _eyeBtn.Position = position;
-        _eyeBtn.Visible = !visible;
         _eyeBtn.Pressed += () => HideRequested?.Invoke();
+        _miniFeedbackBtn = MakeHeaderButton(_mini, "");
+        _miniFeedbackBtn.Pressed += () => FeedbackRequested?.Invoke();
+        _mini.Position = position;
+        _mini.Visible = !visible;
         SetKeysHint("F7", "F8", "F11");
     }
 
@@ -225,6 +238,10 @@ public sealed class Hud
         bool zh = SpireAdvisor.Decisions.Labels.Chinese;
         _detailBtn.Text = zh ? $"详情({detail})" : SpireAdvisor.Decisions.Labels.Ko($"Details({detail})", $"상세({detail})");
         _hideBtn.Text = zh ? $"隐藏({toggle})" : SpireAdvisor.Decisions.Labels.Ko($"Hide({toggle})", $"숨기기({toggle})");
+        string fb = zh ? "反馈" : SpireAdvisor.Decisions.Labels.Ko("Feedback", "피드백");
+        _feedbackBtn.Text = fb;
+        _miniFeedbackBtn.Text = fb;
+        _feedbackBtn.TooltipText = _miniFeedbackBtn.TooltipText = zh ? "查看刚才选择的各选项概率" : SpireAdvisor.Decisions.Labels.Ko("Show the percentages of the last decision's options", "방금 선택지들의 확률 보기");
         _eyeBtn.TooltipText = zh ? $"显示 SpireAdvisor ({toggle})" : SpireAdvisor.Decisions.Labels.Ko($"Show SpireAdvisor ({toggle})", $"SpireAdvisor 보이기 ({toggle})");
         _settingsBtn.Text = zh ? $"⚙ 设置({settings})" : SpireAdvisor.Decisions.Labels.Ko($"⚙ Settings({settings})", $"⚙ 설정({settings})");
         _settingsBtn.TooltipText = zh ? $"打开 SpireAdvisor 时长与偏好设置 ({settings})" : SpireAdvisor.Decisions.Labels.Ko($"Open SpireAdvisor timing & preferences ({settings})", $"SpireAdvisor 설정 열기 ({settings})");
@@ -273,8 +290,8 @@ public sealed class Hud
     public void SetVisible(bool visible)
     {
         _panel.Visible = visible;
-        _eyeBtn.Position = _panel.Position;
-        _eyeBtn.Visible = !visible;
+        _mini.Position = _panel.Position;
+        _mini.Visible = !visible;
         if (!visible)
         {
             _dragging = false;

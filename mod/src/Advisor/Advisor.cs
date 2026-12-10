@@ -39,6 +39,7 @@ public sealed class AdvisorLoop : IDisposable
     private double _popupLastMs;
     private readonly ChoiceLog _choices = new ChoiceLog();
     private readonly WinRatePopup _winPopup;
+    private readonly FeedbackPanel _feedback;
 
     /// <summary>Called by AutoPlay right before it clicks, so the choice record only counts the player's own decisions.</summary>
     public void NoteAiAction() => _aiActed = true;
@@ -148,6 +149,7 @@ public sealed class AdvisorLoop : IDisposable
         _hud.SetKeysHint(cfg.DetailKey, cfg.ToggleKey, cfg.SettingsKey);
         _topBarWinRate = new TopBarWinRate(cfg.ShowTopbarWinrate);
         _winPopup = new WinRatePopup(root, cfg.HudScale);
+        _feedback = new FeedbackPanel(root, cfg.HudScale);
         _marks = new Highlighter(root, cfg.HudScale) { Enabled = cfg.HighlightEnabled };
         _settings = new SettingsPanel(
             root,
@@ -222,6 +224,7 @@ public sealed class AdvisorLoop : IDisposable
         _settings.RefreshModelsRequested = () => RequestListModels(refresh: true);
         SyncSettingsModelState();
         _hud.OpenSettings = () => _settings.Toggle();
+        _hud.FeedbackRequested = () => _feedback.Toggle();
         _hud.DetailRequested = () =>
         {
             _hud.ToggleDetail();
@@ -925,6 +928,7 @@ public sealed class AdvisorLoop : IDisposable
         _reply = null;
         _runPwin = null;
         _choices.ResetRun();
+        _feedback.Clear();
         _aiActed = false;
         _topBarWinRate.SetWinRate(null);
         _shownActions.Clear();
@@ -1110,6 +1114,7 @@ public sealed class AdvisorLoop : IDisposable
         try
         {
             RecordManualChoice(action);
+            RecordFeedback(action);
         }
         catch (Exception e)
         {
@@ -1119,6 +1124,79 @@ public sealed class AdvisorLoop : IDisposable
         {
             DecisionLog(action);
         }
+    }
+
+    /// <summary>Picture for a feedback card: card art or relic icon when the option is one, else null.</summary>
+    private static Texture2D? OptionImage(List<LegalAction>? d, int row)
+    {
+        try
+        {
+            if (d == null || row < 0 || row >= d.Count)
+            {
+                return null;
+            }
+            GameRef src = d[row].Source;
+            switch (src.Kind)
+            {
+                case RefKind.Card:
+                    return src.Card.Portrait;
+                case RefKind.TreasureRelic:
+                    return src.Relic.Icon;
+                case RefKind.Bundle:
+                    return src.Object is IReadOnlyList<CardModel> cards && cards.Count > 0 ? cards[0].Portrait : null;
+                case RefKind.Reward:
+                    return src.Object is MegaCrit.Sts2.Core.Rewards.RelicReward rr && rr.Relic != null ? rr.Relic.Icon : null;
+            }
+        }
+        catch
+        {
+        }
+        return null;
+    }
+
+    /// <summary>Stores the resolved decision (options, percentages, what was picked) for the Feedback window.</summary>
+    private void RecordFeedback(int action)
+    {
+        if (action < 0 || action >= _askedLabels.Count || _askedReply?["actions"] is not JsonArray acts || acts.Count == 0)
+        {
+            return;
+        }
+        FeedbackEntry entry = new FeedbackEntry
+        {
+            Kind = Labels.Kind(_askedKind),
+            Act = _askedAct,
+            Floor = _askedFloor,
+            ByAi = _aiActed,
+            PwinBefore = Num(_askedReply["pwin"]),
+        };
+        bool first = true, sawChosen = false;
+        foreach (JsonNode? n in acts)
+        {
+            if (n == null)
+            {
+                continue;
+            }
+            int row = (int)n["row"]!;
+            if (row < 0 || row >= _askedLabels.Count)
+            {
+                continue;
+            }
+            entry.Options.Add(new FeedbackOption
+            {
+                Label = _askedLabels[row],
+                Prob = Num(n["prob"]),
+                Image = OptionImage(_asked, row),
+                Chosen = row == action,
+                AiTop = first,
+            });
+            sawChosen |= row == action;
+            first = false;
+        }
+        if (!sawChosen)
+        {
+            entry.Options.Add(new FeedbackOption { Label = _askedLabels[action], Image = OptionImage(_asked, action), Chosen = true });
+        }
+        _feedback.Add(entry);
     }
 
     /// <summary>Compares a decision the player made by hand with the advisor's top recommendation.</summary>
@@ -1589,6 +1667,7 @@ public sealed class AdvisorLoop : IDisposable
                 }
             }
             _choices.OnPwin(pwin.Value);
+            _feedback.OnPwin(pwin.Value);
             _runPwin = pwin;
             _topBarWinRate.SetWinRate(_runPwin);
         }
