@@ -976,7 +976,7 @@ public static class Assist
             {
                 return false;
             }
-            screen._skipButton.ForceClick();
+            screen._skipButton!.ForceClick();
             return true;
         }
         List<NCardBundle> bundles = FindAll<NCardBundle>(screen);

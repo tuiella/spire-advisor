@@ -50,21 +50,35 @@ public static class InputLog
     {
         PatchCount = 0;
         Patch(h, typeof(ActionQueueSynchronizer), nameof(ActionQueueSynchronizer.RequestEnqueue), nameof(PreEnqueue));
+#if STS2_V111
+        // v0.111.1: no local-vote entry point; the vote itself is the earliest common call.
+        Patch(h, typeof(MapSelectionSynchronizer), nameof(MapSelectionSynchronizer.PlayerVotedForMapCoord), nameof(PreMapVote111));
+#else
         Patch(h, typeof(MapSelectionSynchronizer), nameof(MapSelectionSynchronizer.OnLocalPlayerVotedFor), nameof(PreMapVote));
+#endif
         Patch(h, typeof(EventSynchronizer), nameof(EventSynchronizer.ChooseLocalOption), nameof(PreEventOption));
         Patch(h, typeof(RestSiteSynchronizer), nameof(RestSiteSynchronizer.ChooseLocalOption), nameof(PreRestOption));
+#if STS2_V111
+        // v0.111.1: every purchase goes through the entry itself.
+        Patch(h, typeof(MerchantEntry), nameof(MerchantEntry.OnTryPurchaseWrapper), nameof(PrePurchase111));
+#else
         Patch(h, typeof(MerchantSynchronizer), nameof(MerchantSynchronizer.PurchaseLocalEntry), nameof(PrePurchase));
+#endif
         Patch(h, typeof(RewardsSetSynchronizer), nameof(RewardsSetSynchronizer.SelectLocalReward), nameof(PreReward));
         Patch(h, typeof(RewardsSetSynchronizer), nameof(RewardsSetSynchronizer.SkipLocalRewardsSet), nameof(PreProceed));
         Patch(h, typeof(TreasureRoomRelicSynchronizer), nameof(TreasureRoomRelicSynchronizer.PickRelicLocally), nameof(PreRelic));
         Patch(h, typeof(TreasureRoomRelicSynchronizer), nameof(TreasureRoomRelicSynchronizer.SkipRelicLocally), nameof(PreRelicSkip));
+#if !STS2_V111
         Patch(h, typeof(RunManager), nameof(RunManager.Proceed), nameof(PreProceed));
+#endif
         Patch(h, typeof(RunManager), nameof(RunManager.ProceedFromTerminalRewardsScreen), nameof(PreProceed));
         Patch(h, typeof(ActChangeSynchronizer), nameof(ActChangeSynchronizer.SetLocalPlayerReady), nameof(PreProceed));
         Patch(h, typeof(NCardRewardSelectionScreen), nameof(NCardRewardSelectionScreen.SelectCard), nameof(PreRewardCard));
         Patch(h, typeof(NCardRewardSelectionScreen), nameof(NCardRewardSelectionScreen.OnAlternateRewardSelected), nameof(PreRewardAlternative));
         Patch(h, typeof(NChooseABundleSelectionScreen), nameof(NChooseABundleSelectionScreen.ConfirmSelection), nameof(PreBundleConfirm));
+#if !STS2_V111
         Patch(h, typeof(NChooseABundleSelectionScreen), nameof(NChooseABundleSelectionScreen.OnSkipButtonReleased), nameof(PreBundleSkip));
+#endif
         Patch(h, typeof(CrystalSphereMinigame), nameof(CrystalSphereMinigame.CellClicked), nameof(PreCrystalCell));
         Patch(h, typeof(NTreasureRoom), nameof(NTreasureRoom.OnChestButtonReleased), nameof(PreOpenChest));
         Patch(h, typeof(NEventRoom), nameof(NEventRoom.OptionButtonClicked), nameof(PreEventOptionButton));
@@ -123,6 +137,25 @@ public static class InputLog
     }
 
     private static void PreMapVote(MapCoord coord) => Add(Verb.Travel, null, null, coord.row * 64 + coord.col);
+
+#if STS2_V111
+    private static void PreMapVote111(Player player, MapVote? destination)
+    {
+        if (destination.HasValue && MegaCrit.Sts2.Core.Context.LocalContext.IsMe(player))
+        {
+            PreMapVote(destination.Value.coord);
+        }
+    }
+
+    private static void PrePurchase111(MerchantEntry __instance, bool ignoreCost)
+    {
+        // ignoreCost is the Lord's Parasol buying the whole shop: not a player input.
+        if (!ignoreCost)
+        {
+            PrePurchase(__instance);
+        }
+    }
+#endif
 
     private static void PreEventOption(int index) => Add(Verb.ChooseOption, typeof(MegaCrit.Sts2.Core.Events.EventOption), null, index);
 

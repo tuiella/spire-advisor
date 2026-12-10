@@ -26,8 +26,15 @@ namespace SpireAdvisor;
 public static class Entry
 {
     public const string Version = "1.8.0";
+#if STS2_V111
+    public const string GameTarget = "v0.111.1";
+#else
+    public const string GameTarget = "v0.114.0";
+#endif
 
     public static string ModDir = "";
+    /// <summary>Set by loader/ before Init when this assembly is loaded from a subfolder of the mod folder.</summary>
+    public static string? ModDirOverride;
     public static string DataDir = "";
     public static Config Config = null!;
     public static ManagedServer? Server;
@@ -37,7 +44,7 @@ public static class Entry
     {
         try
         {
-            ModDir = Path.GetDirectoryName(typeof(Entry).Assembly.Location) ?? "";
+            ModDir = ModDirOverride ?? Path.GetDirectoryName(typeof(Entry).Assembly.Location) ?? "";
             // Logs, decision logs, frame dumps, persistent models/, and Workshop-safe configs live outside the game's save directory.
             string? envLogDir = System.Environment.GetEnvironmentVariable("SPIRE_ADVISOR_LOG_DIR");
             string dataDir = string.IsNullOrEmpty(envLogDir)
@@ -56,7 +63,7 @@ public static class Entry
                 Log.Warn($"config load failed ({configPath}), using defaults: {ce.Message}");
                 Config = new Config();
             }
-            Log.Info($"SpireAdvisor {Version} init: mod dir {ModDir}, data dir {dataDir}, config {configPath}, server {Config.ServerHost}:{Config.ServerPort}, autoManage={Config.AutoManageServer}");
+            Log.Info($"SpireAdvisor {Version} (build for game {GameTarget}) init: mod dir {ModDir}, data dir {dataDir}, config {configPath}, server {Config.ServerHost}:{Config.ServerPort}, autoManage={Config.AutoManageServer}");
 
             // Start the managed local Python server early in the background so it warms up while the game boots.
             Server = new ManagedServer(Config, ModDir, dataDir);
@@ -64,6 +71,9 @@ public static class Entry
             Server.Start();
 
             Harmony h = new Harmony("yuuluo.spireadvisor");
+#if STS2_V111
+            TryInstallPatch("RunStateTracker", () => SpireAdvisor.Compat111.RunStateTracker.Install(h));
+#endif
             TryInstallPatch("SelectionCapture", () => SelectionCapture.Install(h));
             TryInstallPatch("IntentTracker", () => IntentTracker.Install(h));
             TryInstallPatch("PreviewCloneGuard", () => PreviewCloneGuard.Install(h));

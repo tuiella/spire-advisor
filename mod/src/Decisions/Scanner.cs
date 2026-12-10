@@ -663,7 +663,11 @@ public sealed class Scanner
             RoomDecisions.Treasure(room, TreasurePhase.Relic, relics, false, _treasure, _d, allowSkip: allowSkip);
             return true;
         }
+#if STS2_V111
+        if (node.ProceedIsReady)
+#else
         if (node._proceedButtonState == NTreasureRoom.ProceedButtonState.Proceed)
+#endif
         {
             if (AsyncActivityTracker.HasPendingRelicObtain())
             {

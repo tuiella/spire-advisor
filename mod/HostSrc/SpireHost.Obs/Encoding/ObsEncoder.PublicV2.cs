@@ -1167,7 +1167,7 @@ public sealed partial class ObsEncoder
             MerchantInventory? inv = ms.GetInventoryFor(player);
             if (inv != null)
             {
-                List<MerchantEntry> entries = inv.AllEntries;
+                List<MerchantEntry> entries = new List<MerchantEntry>(inv.AllEntries);
                 int parentKind = (int)DecisionKind.Shop;
                 for (int i = 0; i < entries.Count; i++)
                 {

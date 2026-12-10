@@ -34,3 +34,8 @@ SpireAdvisor.config.json
 Thumbs.db
 .vs/
 .idea/
+
+# v0.111.1 (stable branch) reference DLLs for the dual-version build
+mod/refs111/*.dll
+mod/loader/bin/
+mod/loader/obj/

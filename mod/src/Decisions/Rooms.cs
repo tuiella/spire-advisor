@@ -421,7 +421,7 @@ public static class RoomDecisions
         context.Inventory = inventory;
         context.FakeMerchant = false;
         d.Reset(DecisionKind.Shop, null, actingSeat: 0, context: context);
-        List<MerchantEntry> entries = inventory.AllEntries;
+        List<MerchantEntry> entries = new List<MerchantEntry>(inventory.AllEntries);
         for (int i = 0; i < entries.Count; i++)
         {
             MerchantEntry e = entries[i];
@@ -458,7 +458,7 @@ public static class RoomDecisions
         context.Inventory = inventory;
         context.FakeMerchant = true;
         d.Reset(DecisionKind.Shop, null, actingSeat: 0, context: context);
-        List<MerchantEntry> entries = inventory.AllEntries;
+        List<MerchantEntry> entries = new List<MerchantEntry>(inventory.AllEntries);
         for (int i = 0; i < entries.Count; i++)
         {
             MerchantEntry e = entries[i];

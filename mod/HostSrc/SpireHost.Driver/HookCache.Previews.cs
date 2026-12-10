@@ -86,7 +86,7 @@ internal sealed partial class HookCache
         {
             o |= Ov.DamageMultiplicative;
         }
-        if (Overrides(t, nameof(AbstractModel.ModifyDamageMultiplicativeLate), s_dmgSig))
+        if (Overrides(t, "ModifyDamageMultiplicativeLate", s_dmgSig))
         {
             o |= Ov.DamageMultiplicativeLate;
         }

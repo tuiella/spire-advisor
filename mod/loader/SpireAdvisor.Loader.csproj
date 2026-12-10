@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SpireAdvisor.dll for the dual-version package: the game loads this one file, and it loads the build of the mod
+       that matches the running game (impl/v111 for the stable branch v0.111.1, impl/v114 for the beta branch).
+       It only touches members that exist in both game versions. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SpireAdvisor</AssemblyName>
+    <RootNamespace>SpireAdvisor.Loader</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+    <NoWarn>$(NoWarn);MSB3277;MSB3243</NoWarn>
+    <Sts2RefsDir Condition="'$(Sts2RefsDir)' == ''">../refs111</Sts2RefsDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="sts2"><HintPath>$(Sts2RefsDir)/sts2.publicized.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="GodotSharp"><HintPath>$(Sts2RefsDir)/GodotSharp.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

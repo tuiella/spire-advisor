@@ -6,3 +6,8 @@ To build `SpireAdvisor.dll` from source, place the following three assemblies fr
 1. `GodotSharp.dll` — copy from `<Slay the Spire 2>/data_sts2_windows_x86_64/GodotSharp.dll`
 2. `0Harmony.dll` — copy from `<Slay the Spire 2>/data_sts2_windows_x86_64/0Harmony.dll`
 3. `sts2.publicized.dll` — a publicized copy of `<Slay the Spire 2>/data_sts2_windows_x86_64/sts2.dll` (used at compile time only; at runtime the game loads its own `sts2.dll` with `IgnoresAccessChecksTo("sts2")`)
+
+## Dual-version build (`mod/refs111/`)
+
+`build-dual.sh` also builds the mod for the stable branch (game v0.111.1). Fill `mod/refs111/` the same way from a
+v0.111.1 installation (`sts2.publicized.dll`, `GodotSharp.dll`, `0Harmony.dll`); `mod/refs/` stays the v0.114.0 set.
