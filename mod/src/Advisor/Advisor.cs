@@ -6,6 +6,8 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Godot;
 using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 using SpireAdvisor.Decisions;
@@ -238,6 +240,8 @@ public sealed class AdvisorLoop : IDisposable
     private readonly List<string> _shownLabels = new List<string>();
     private DecisionKind _shownKind;
     private ScanState _shownState;
+    private bool _shownIsMultiplayer;
+    private int _shownPlayerCount = 1;
     private string _contextLine = "";
     private JsonObject? _reply;
     private double? _runPwin;
@@ -310,6 +314,17 @@ public sealed class AdvisorLoop : IDisposable
             scope => _autoPlay.Enabled && _autoPlay.Scope == scope,
             (scope, en) =>
             {
+                if (en && IsInMultiplayerRun())
+                {
+                    _autoPlay.Enabled = false;
+                    _autoPlay.ResetPending();
+                    _autoPlayWarning = Labels.Chinese ? "多人对局已禁用自动爬塔" : Labels.Ko("Auto-Play is disabled in multiplayer", "멀티플레이에서는 자동 플레이를 쓸 수 없습니다");
+                    RefreshBackgroundGuard();
+                    _settings?.RefreshFromConfig();
+                    ConnectionStatus(null);
+                    Render();
+                    return;
+                }
                 bool cur = _autoPlay.Enabled && _autoPlay.Scope == scope;
                 if (cur != en)
                 {
@@ -342,7 +357,7 @@ public sealed class AdvisorLoop : IDisposable
             _autoPlay.ApplyConfig(_cfg);
             _marks.Enabled = _cfg.HighlightEnabled;
             _topBarWinRate.Enabled = _cfg.ShowTopbarWinrate;
-            _topBarWinRate.Sync(IsInSoloRun());
+            _topBarWinRate.Sync(IsInActiveRun());
             _lastMarked = -1;
             RefreshBackgroundGuard();
             Render();
@@ -416,7 +431,7 @@ public sealed class AdvisorLoop : IDisposable
         try { _client.Dispose(); } catch { }
     }
 
-    private bool IsInSoloRun()
+    private bool IsInActiveRun()
     {
         RunManager? rm = RunManager.Instance;
         if (rm == null || !rm.IsInProgress)
@@ -424,7 +439,18 @@ public sealed class AdvisorLoop : IDisposable
             return false;
         }
         RunState? state = rm.DebugOnlyGetState();
-        return state != null && state.Players.Count == 1;
+        return state != null && state.Players.Count >= 1;
+    }
+
+    private bool IsInMultiplayerRun()
+    {
+        RunManager? rm = RunManager.Instance;
+        if (rm == null || !rm.IsInProgress)
+        {
+            return false;
+        }
+        RunState? state = rm.DebugOnlyGetState();
+        return state != null && state.Players.Count > 1;
     }
 
     private void RefreshBackgroundGuard()
@@ -460,7 +486,15 @@ public sealed class AdvisorLoop : IDisposable
                 _runPwin = null;
                 _topBarWinRate.SetWinRate(null);
             }
-            _topBarWinRate.Sync(IsInSoloRun());
+            if (IsInMultiplayerRun() && _autoPlay.Enabled)
+            {
+                _autoPlay.Enabled = false;
+                _autoPlay.ResetPending();
+                RefreshBackgroundGuard();
+                _settings.RefreshFromConfig();
+                UpdateHeaderModel();
+            }
+            _topBarWinRate.Sync(IsInActiveRun());
             if (now >= _nextScan)
             {
                 _nextScan = now + _cfg.ScanIntervalMs;
@@ -624,10 +658,19 @@ public sealed class AdvisorLoop : IDisposable
         }
         try
         {
-            RunState? run = RunManager.Instance?.DebugOnlyGetState();
-            if (run != null && run.Players.Count == 1 && run.Players[0]?.Character?.Id != null)
+            Player? target = LastScan?.TargetPlayer;
+            if (target?.Character?.Id != null)
             {
-                return Labels.NormalizeCharacterId(run.Players[0].Character.Id.Entry);
+                return Labels.NormalizeCharacterId(target.Character.Id.Entry);
+            }
+            RunState? run = RunManager.Instance?.DebugOnlyGetState();
+            if (run != null && run.Players.Count > 0)
+            {
+                Player me = LocalContext.GetMe(run) ?? run.Players[0];
+                if (me?.Character?.Id != null)
+                {
+                    return Labels.NormalizeCharacterId(me.Character.Id.Entry);
+                }
             }
         }
         catch { }
@@ -1047,6 +1090,17 @@ public sealed class AdvisorLoop : IDisposable
     /// </summary>
     private void ToggleAutoPlayScope(AutoPlayScope scope)
     {
+        if (IsInMultiplayerRun())
+        {
+            _autoPlay.Enabled = false;
+            _autoPlay.ResetPending();
+            _autoPlayWarning = Labels.Chinese ? "多人对局已禁用自动爬塔" : Labels.Ko("Auto-Play is disabled in multiplayer", "멀티플레이에서는 자동 플레이를 쓸 수 없습니다");
+            RefreshBackgroundGuard();
+            _settings.RefreshFromConfig();
+            ConnectionStatus(null);
+            Render();
+            return;
+        }
         if (_autoPlay.Enabled && _autoPlay.Scope == scope)
         {
             _autoPlay.Enabled = false;
@@ -1209,6 +1263,8 @@ public sealed class AdvisorLoop : IDisposable
         _shownPicked.Clear();
         _shownSelection = null;
         _shownAutoIndex = -1;
+        _shownIsMultiplayer = false;
+        _shownPlayerCount = 1;
         _ranked.Clear();
         _lastMarked = -1;
         _asked.Clear();
@@ -1285,7 +1341,8 @@ public sealed class AdvisorLoop : IDisposable
             && (r.MapPeek || (_askedOpen && _askedKind != DecisionKind.Map && InputLog.Events.Count == 0));
         long t0 = Stopwatch.GetTimestamp();
         int encodedStep = (_skipNextStepIncrement && r.State == ScanState.Ask && !isMapPeek && _step > 0) ? _step : _step + 1;
-        byte[] frame = _frames.Encode(d, episode, encodedStep, _autoSteps);
+        Player? soloPlayer = r.IsMultiplayer ? r.TargetPlayer : null;
+        byte[] frame = _frames.Encode(d, episode, encodedStep, _autoSteps, soloPlayer);
         _encodeMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         ulong hash = FrameSource.ContentHash(frame);
         AskDecision = r.State == ScanState.Ask ? d : null;
@@ -1319,6 +1376,8 @@ public sealed class AdvisorLoop : IDisposable
         _shownState = r.State;
         _shownKind = d.Kind;
         _shownMapPeek = isMapPeek;
+        _shownIsMultiplayer = r.IsMultiplayer;
+        _shownPlayerCount = r.PlayerCount;
         _shownActions.Clear();
         _shownActions.AddRange(d.Actions);
         _shownAutoIndex = r.AutoIndex;
@@ -1340,7 +1399,9 @@ public sealed class AdvisorLoop : IDisposable
         Request req = new Request { Serial = ++_serial, Frame = frame };
         req.Header["op"] = "infer";
         req.Header["id"] = _serial;
-        req.Header["game"] = _session + "-" + episode;
+        req.Header["game"] = r.IsMultiplayer && r.TargetPlayer != null
+            ? _session + "-" + episode + "-p" + r.TargetPlayer.NetId
+            : _session + "-" + episode;
         req.Header["reset_flags"] = _frames.CurrentResetFlags;
         string runGameMode = CurrentRunGameMode();
         if (!string.IsNullOrEmpty(runGameMode))
@@ -1836,7 +1897,9 @@ public sealed class AdvisorLoop : IDisposable
         try
         {
             Decision? d = AskDecision;
+            // the route look-ahead encodes plain single-seat frames; in multiplayer only the next node is shown
             bool wanted = _cfg.MapOnlyRecommended || _cfg.MapRouteEnabled;
+            bool routeAllowed = !IsInMultiplayerRun();
             MapPoint? top = null;
             if (wanted && d != null && d.Kind == DecisionKind.Map && d.Context is MapContext && _shownSerial == _serial
                 && _reply?["actions"] is JsonArray acts && acts.Count > 0 && acts[0]?["row"] is JsonValue rv
@@ -2290,7 +2353,10 @@ public sealed class AdvisorLoop : IDisposable
             "reward_relic_order" or "relic_before_card" => Labels.Chinese ? " · [UXGuard 先领遗物再选牌]" : Labels.Ko(" · [UXGuard claim relic first]", " · [UXGuard 유물 먼저 획득]"),
             _ => "",
         };
-        _hud.SetContext((_shownState == ScanState.Auto
+        string mpPrefix = _shownIsMultiplayer
+            ? (Labels.Chinese ? $"[联机{_shownPlayerCount}P] " : Labels.Ko($"[Co-op {_shownPlayerCount}P] ", $"[멀티 {_shownPlayerCount}인] "))
+            : "";
+        _hud.SetContext(mpPrefix + (_shownState == ScanState.Auto
             ? kind + (Labels.Chinese ? " · 自动推进（训练时不询问模型）" : Labels.Ko(" · auto-advanced (not asked in training)", " · 자동 진행 (모델에 묻지 않는 단계)"))
             : kind + _contextLine) + uxNote);
         if (reply == null)
@@ -2452,7 +2518,8 @@ public sealed class AdvisorLoop : IDisposable
         string floor = run == null ? "" : (zh ? $" · 第{run.CurrentActIndex + 1}幕 {run.TotalFloor}层" : Labels.Ko($" · act {run.CurrentActIndex + 1} floor {run.TotalFloor}", $" · {run.CurrentActIndex + 1}막 {run.TotalFloor}층"));
         if (d.Context is CombatContext cc && cc.State != null)
         {
-            var pcs = run?.Players[0].PlayerCombatState;
+            Player? target = r.TargetPlayer ?? (run != null && run.Players.Count > 0 ? (LocalContext.GetMe(run) ?? run.Players[0]) : null);
+            var pcs = target?.PlayerCombatState;
             return floor + (zh ? $" · 回合 {cc.State.RoundNumber}" : Labels.Ko($" · turn {cc.State.RoundNumber}", $" · {cc.State.RoundNumber}턴")) + (pcs != null ? (zh ? $" · 能量 {pcs.Energy}" : Labels.Ko($" · energy {pcs.Energy}", $" · 에너지 {pcs.Energy}")) : "");
         }
         if (d.Context is CardSelectContext sc)
@@ -2488,6 +2555,12 @@ public sealed class AdvisorLoop : IDisposable
         "EnemySide" => "敌方回合",
         "ExecutorRunning" or "QueueNotEmpty" or "busy" => "动作执行中",
         "EndingPlayerTurn" => "回合结束中",
+        "ReadyToEndTurn" => "回合已结束，等待队友",
+        "Dead" => "当前阵亡，等待队友",
+        "map voted" => "已投地图路线，等待队友",
+        "treasure voted" => "已选宝箱遗物，等待队友",
+        "event voted" => "已投事件选项，等待队友",
+        "rest done" => "火堆已操作，等待队友",
         "room change" => "切换房间",
         "popup" => "弹窗",
         "paused" => "已暂停",

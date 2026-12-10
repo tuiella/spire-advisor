@@ -197,18 +197,36 @@ public sealed class FrameSource
     }
 
     /// <summary>Encodes an OBS frame; the bytes are copied (the encoder reuses its buffer).</summary>
-    public byte[] Encode(Decision d, int episodeId, int stepId, int autoSteps)
+    public byte[] Encode(Decision d, int episodeId, int stepId, int autoSteps, MegaCrit.Sts2.Core.Entities.Players.Player? soloPlayer = null)
     {
         if (!DrawKnowledgeTracker.IsFullyInstalled)
         {
             Encoder.Options.KnownDrawPositions = false;
             d.Episode?.DrawKnowledge.Clear();
         }
-        using (PreviewCloneGuard.Enter(d))
+        bool savedKnownDraw = Encoder.Options.KnownDrawPositions;
+        bool hideDrawKnowledge = soloPlayer != null && !MegaCrit.Sts2.Core.Context.LocalContext.IsMe(soloPlayer);
+        Encoder.SoloPlayer = soloPlayer;
+        if (hideDrawKnowledge)
         {
-            Encoder.EncodeDecision(d, episodeId, stepId, autoSteps);
+            Encoder.Options.KnownDrawPositions = false;
         }
-        return Encoder.Payload.ToArray();
+        try
+        {
+            using (PreviewCloneGuard.Enter(d))
+            {
+                Encoder.EncodeDecision(d, episodeId, stepId, autoSteps);
+            }
+            return Encoder.Payload.ToArray();
+        }
+        finally
+        {
+            Encoder.SoloPlayer = null;
+            if (hideDrawKnowledge)
+            {
+                Encoder.Options.KnownDrawPositions = savedKnownDraw;
+            }
+        }
     }
 
     /// <summary>A content hash of a frame without the words that change between identical states (episode, step, auto steps, host time).</summary>
