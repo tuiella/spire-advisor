@@ -39,11 +39,11 @@
 ## 설치
 
 1. [Releases](../../releases)에서 zip을 받아 압축을 풉니다.
-2. `SpireAdvisor` 폴더를 `<게임 폴더>\mods\` 아래에 넣습니다.
+2. 압축을 푼 폴더 안의 `mod\SpireAdvisor` 폴더를 `<게임 폴더>\mods\` 아래에 넣습니다. `mods\SpireAdvisor\SpireAdvisor.dll`이 있으면 맞게 들어간 것입니다.
 3. 모델 파일(`.pt`)은 들어 있지 않습니다. [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet)에서 받아 `mods\SpireAdvisor\models\`에 넣습니다.
 4. 모드를 켜면 세이브가 모드용 프로필로 분리됩니다. 설치 전에 프로필을 백업해 두세요.
 
-원본 v1.8.0을 쓰고 있다면 `SpireAdvisor.dll`과 `server\start_server.ps1` 두 파일만 바꿔도 됩니다. v1.7.4 이하나 이전 한글판(ko1~ko3)에서 올릴 때는 `server` 폴더도 함께 바꿔야 합니다.
+원본 v1.8.0을 쓰고 있다면 `SpireAdvisor.dll`과 `server\start_server.ps1` 두 파일만 바꿔도 됩니다. v1.7.4 이하나 이전 한글판(ko1~ko3)에서 올릴 때는 `server` 폴더와 `vocab` 폴더도 함께 바꿉니다. `models` 폴더는 그대로 둡니다.
 
 ## 문제 해결
 
@@ -58,4 +58,4 @@
 
 ## 알림
 
-이 포크의 변경 사항은 충분히 검증되지 않았습니다. 문제가 생기면 이 저장소의 Issues에 남겨 주세요. 원본 제작자에게 문의하지 말아 주세요.
+멀티플레이는 지원하지 않습니다. 문제가 생기면 이 저장소의 Issues에 남겨 주세요. 원본 제작자에게 문의하지 말아 주세요.
