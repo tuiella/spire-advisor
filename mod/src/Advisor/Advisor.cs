@@ -691,7 +691,7 @@ public sealed class AdvisorLoop : IDisposable
                 return GameMode.None;
             }
             RunState? run = rm.DebugOnlyGetState();
-            if (run != null && run.Players.Count == 1)
+            if (run != null && run.Players.Count >= 1)
             {
                 return run.GameMode;
             }
@@ -1898,8 +1898,8 @@ public sealed class AdvisorLoop : IDisposable
         {
             Decision? d = AskDecision;
             // the route look-ahead encodes plain single-seat frames; in multiplayer only the next node is shown
+            bool routeOn = _cfg.MapRouteEnabled && !IsInMultiplayerRun();
             bool wanted = _cfg.MapOnlyRecommended || _cfg.MapRouteEnabled;
-            bool routeAllowed = !IsInMultiplayerRun();
             MapPoint? top = null;
             if (wanted && d != null && d.Kind == DecisionKind.Map && d.Context is MapContext && _shownSerial == _serial
                 && _reply?["actions"] is JsonArray acts && acts.Count > 0 && acts[0]?["row"] is JsonValue rv
@@ -1915,14 +1915,14 @@ public sealed class AdvisorLoop : IDisposable
                 _mapFocus.Update(now);
                 return;
             }
-            long sig = _serial * 4 + (_cfg.MapOnlyRecommended ? 1 : 0) + (_cfg.MapRouteEnabled ? 2 : 0);
+            long sig = _serial * 4 + (_cfg.MapOnlyRecommended ? 1 : 0) + (routeOn ? 2 : 0);
             if (sig != _focusSig)
             {
                 _focusSig = sig;
                 _route.Clear();
                 _route.Add(top);
                 _routePending = 0;
-                _routeDone = !_cfg.MapRouteEnabled;
+                _routeDone = !routeOn;
                 _routeDirty = true;
             }
             if (!_routeDone)
@@ -1940,7 +1940,7 @@ public sealed class AdvisorLoop : IDisposable
                         dim.Add(t);
                     }
                 }
-                if (_cfg.MapRouteEnabled && _route.Count > 1)
+                if (routeOn && _route.Count > 1)
                 {
                     int firstRow = _route[0].coord.row;
                     int lastRow = _route[_route.Count - 1].coord.row;

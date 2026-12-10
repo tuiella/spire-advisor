@@ -135,9 +135,9 @@ public static class InputLog
             return;
         }
         RunState? run = RunManager.Instance?.DebugOnlyGetState();
-        if (run != null && run.Players.Count == 1)
+        if (run != null && run.Players.Count >= 1)
         {
-            Player player = run.Players[0];
+            Player player = LocalContext.GetMe(run) ?? run.Players[0];
             if (entry is MerchantPotionEntry pe
                 && (pe.Model == null || !player.HasOpenPotionSlots || !Hook.ShouldProcurePotion(run, player.Creature.CombatState, pe.Model, player)))
             {
@@ -158,7 +158,7 @@ public static class InputLog
             return;
         }
         RunState? run = RunManager.Instance?.DebugOnlyGetState();
-        if (run != null && run.Players.Count == 1 && !RoomDecisions.IsTakeEffective(reward, run.Players[0], run))
+        if (run != null && run.Players.Count >= 1 && !RoomDecisions.IsTakeEffective(reward, LocalContext.GetMe(run) ?? run.Players[0], run))
         {
             return;
         }
