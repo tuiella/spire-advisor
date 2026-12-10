@@ -824,12 +824,54 @@ function Invoke-PipInstallAttempt {
     return (Invoke-Native -Exe $PyExe -Arguments $pipArgs)
 }
 
+# torch is installed but cannot be imported because a native DLL fails to load: on Windows that is almost always a
+# missing Microsoft Visual C++ 2015-2022 runtime. Reinstalling torch never fixes it, so stop and say so instead.
+function Test-TorchDllLoadFailure {
+    param([string]$PyExe)
+    if (-not (Test-Path -LiteralPath $PyExe)) { return $false }
+    $probe = Join-Path $env:TEMP ("sa_torch_probe_{0}.py" -f $PID)
+    $code = @'
+import importlib.util, sys
+if importlib.util.find_spec("torch") is None:
+    sys.exit(3)
+try:
+    import torch
+except OSError:
+    sys.exit(4)
+except ImportError as e:
+    sys.exit(4 if "DLL" in str(e) else 5)
+except Exception:
+    sys.exit(5)
+sys.exit(0)
+'@
+    try {
+        [IO.File]::WriteAllText($probe, $code, (New-Object System.Text.UTF8Encoding($false)))
+        return ((Invoke-NativeQuiet -Exe $PyExe -Arguments @("-X", "utf8", "-u", $probe)) -eq 4)
+    } catch {
+        return $false
+    } finally {
+        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Stop-IfVcRuntimeMissing {
+    param([string]$PyExe)
+    if (-not (Test-TorchDllLoadFailure -PyExe $PyExe)) { return }
+    Write-Host "[SA_STAGE] NEED_VCREDIST"
+    Write-Host ""
+    Write-Host "[错误] PyTorch 已安装，但其 DLL 无法加载：通常是缺少 Microsoft Visual C++ 2015-2022 运行库 (x64)。" -ForegroundColor Red
+    Write-Host "  请安装 https://aka.ms/vs/17/release/vc_redist.x64.exe 后点击 HUD【重试】或重新启动游戏。" -ForegroundColor Yellow
+    [Console]::Error.WriteLine("PyTorch is installed but its DLLs cannot be loaded: install the Microsoft Visual C++ 2015-2022 Redistributable (x64) from https://aka.ms/vs/17/release/vc_redist.x64.exe, then retry.")
+    exit 3
+}
+
 function Install-VenvRequirements {
     param(
         [string]$PyExe,
         [string]$ReqFile,
         [switch]$RepairExisting
     )
+    Stop-IfVcRuntimeMissing -PyExe $PyExe
     Write-Host "[SA_STAGE] INSTALLING_DEPS"
     Write-Host "[SA_PROGRESS] 正在测速选择最快镜像源…"
     Write-Host "[安装] 正在测速选择最快的 PyPI 镜像源并安装依赖 (torch / numpy)..." -ForegroundColor Cyan
@@ -933,6 +975,7 @@ function Install-VenvRequirements {
             }
         }
 
+        Stop-IfVcRuntimeMissing -PyExe $PyExe
         return $false
     } finally {
         Remove-Item -LiteralPath $wheelDir -Recurse -Force -ErrorAction SilentlyContinue

@@ -60,7 +60,12 @@ public sealed class AdvisorLoop : IDisposable
         int real = 0;
         foreach (LegalAction a in _asked)
         {
-            if (a.Verb != Verb.ConfirmSelection && a.Verb != Verb.Cancel && a.Source.Kind != RefKind.ConfirmChoice)
+            // outside combat a usable potion is always on offer; it does not turn a single path / reward into a choice
+            if (a.Verb == Verb.UsePotion && _askedKind != DecisionKind.Combat)
+            {
+                continue;
+            }
+            if (a.Verb != Verb.ConfirmSelection && a.Verb != Verb.Cancel && a.Verb != Verb.DiscardPotion && a.Source.Kind != RefKind.ConfirmChoice)
             {
                 real++;
             }
@@ -480,6 +485,10 @@ public sealed class AdvisorLoop : IDisposable
             _settings.Tick(now);
             double popupDt = (now - _popupLastMs) / 1000.0;
             _popupLastMs = now;
+            _marks.Strength = _cfg.OpacityHighlight / 100f;
+            _marks.MapStrength = _cfg.OpacityMapHighlight / 100f;
+            _hud.SetOpacity(_cfg.OpacityHud / 100f);
+            _feedback.SetOpacity(_cfg.OpacityFeedback / 100f);
             _winPopup.Update(popupDt);
             _topBarWinRate.UpdateFlash(popupDt);
             bool mismatchPaused = _autoPlay.Enabled && IsSevereCharacterMismatch();
@@ -1557,6 +1566,26 @@ public sealed class AdvisorLoop : IDisposable
     }
 
     /// <summary>Stores the resolved decision (options, percentages, what was picked) for the Feedback window.</summary>
+    /// <summary>An event screen where the options are relics to pick from (an Ancient's offer).</summary>
+    private bool AskedRelicOffer()
+    {
+        int relics = 0;
+        foreach (LegalAction a in _asked)
+        {
+            try
+            {
+                if (a.Source.Kind == RefKind.EventOption && a.Source.EventOption.Relic != null)
+                {
+                    relics++;
+                }
+            }
+            catch
+            {
+            }
+        }
+        return relics >= 2;
+    }
+
     private void RecordFeedback(int action)
     {
         // Only the player's own decisions are worth reviewing; anything the AI clicked is left out.
@@ -1570,6 +1599,7 @@ public sealed class AdvisorLoop : IDisposable
             DecisionKind.Map => _cfg.FeedbackMap,
             DecisionKind.CardReward or DecisionKind.CardSelect or DecisionKind.Bundle => _cfg.FeedbackCard,
             DecisionKind.Reward or DecisionKind.Treasure => _cfg.FeedbackRelic,
+            DecisionKind.Event when AskedRelicOffer() => _cfg.FeedbackAncient || _cfg.FeedbackOther,
             _ => _cfg.FeedbackOther,
         };
         if (!wanted)
@@ -2151,6 +2181,18 @@ public sealed class AdvisorLoop : IDisposable
                     ? "本地 AI 推理服务已就绪，正在连接…"
                     : Labels.Ko("Local AI inference server ready, connecting…", "로컬 AI 추론 서버 준비됨, 연결 중…"));
                 _hud.SetQuickActions(null);
+                break;
+
+            case ManagedServerState.NeedVcRedist:
+                _hud.SetStatus(zh
+                    ? "PyTorch 无法加载：缺少 Microsoft Visual C++ 2015-2022 运行库 (x64)。安装后点击重试"
+                    : Labels.Ko("PyTorch cannot load: the Microsoft Visual C++ 2015-2022 runtime (x64) is missing. Install it, then click Retry", "PyTorch를 불러올 수 없습니다: Microsoft Visual C++ 2015-2022 런타임(x64)이 없습니다. 설치한 뒤 재시도를 눌러 주세요"));
+                _hud.SetQuickActions(new (string, Action)[]
+                {
+                    (zh ? "🌐 下载运行库" : Labels.Ko("🌐 Get VC++ Runtime", "🌐 Visual C++ 받기"), srv.OpenVcRedistDownload),
+                    (zh ? "🔄 重试" : Labels.Ko("🔄 Retry", "🔄 재시도"), srv.RequestRestart),
+                    (zh ? "📄 日志" : Labels.Ko("📄 Log", "📄 로그"), srv.OpenLogFile),
+                });
                 break;
 
             case ManagedServerState.NoPython:

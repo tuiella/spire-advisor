@@ -90,6 +90,17 @@ public sealed class Hud
     private float _resizeStartZoom;
     private float _resizeStartDist;
 
+    public void SetOpacity(float a)
+    {
+        a = Math.Clamp(a, 0.1f, 1f);
+        _panel.Modulate = new Color(1f, 1f, 1f, a);
+        _mini.Modulate = new Color(1f, 1f, 1f, 0.85f * a);
+        if (_grip != null && GodotObject.IsInstanceValid(_grip))
+        {
+            _grip.Modulate = new Color(1f, 1f, 1f, a);
+        }
+    }
+
     public void SetZoom(float zoom)
     {
         Zoom = float.IsFinite(zoom) ? Math.Clamp(zoom, 0.5f, 2.5f) : 1f;

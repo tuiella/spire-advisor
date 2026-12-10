@@ -25,6 +25,7 @@ public enum ManagedServerState
     Starting,
     Running,
     NoPython,
+    NeedVcRedist,
     InstallFailed,
     Failed,
 }
@@ -266,6 +267,14 @@ public sealed class ManagedServer : IDisposable
     {
         try { OS.ShellOpen(WeightsReleaseUrl); }
         catch (Exception e) { Log.Warn("failed to open weights download URL: " + e.Message); }
+    }
+
+    public const string VcRedistUrl = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
+
+    public void OpenVcRedistDownload()
+    {
+        try { OS.ShellOpen(VcRedistUrl); }
+        catch (Exception e) { Log.Warn("failed to open VC++ runtime download URL: " + e.Message); }
     }
 
     public void OpenPythonDownloadPage()
@@ -617,7 +626,7 @@ public sealed class ManagedServer : IDisposable
 
                 // Decide backoff / hold behavior after process exits.
                 ManagedServerState exitState = _state;
-                if (exitState is ManagedServerState.NoPython or ManagedServerState.InstallFailed)
+                if (exitState is ManagedServerState.NoPython or ManagedServerState.InstallFailed or ManagedServerState.NeedVcRedist)
                 {
                     // Hold until user clicks Retry/Restart, disables Auto Server, or exits game.
                     WaitUntilRestartOrStop();
@@ -893,6 +902,11 @@ public sealed class ManagedServer : IDisposable
                     stageAtExit = "NO_PYTHON";
                     _state = ManagedServerState.NoPython;
                 }
+                else if (line.Contains("[SA_STAGE] NEED_VCREDIST", StringComparison.Ordinal))
+                {
+                    stageAtExit = "NEED_VCREDIST";
+                    _state = ManagedServerState.NeedVcRedist;
+                }
                 else if (line.Contains("[SA_STAGE] NO_MODELS", StringComparison.Ordinal))
                 {
                     stageAtExit = "NO_MODELS";
@@ -1040,6 +1054,11 @@ public sealed class ManagedServer : IDisposable
                 {
                     _state = ManagedServerState.NoPython;
                     _detail = "Python 3.10+ not found";
+                }
+                else if (stage == "NEED_VCREDIST")
+                {
+                    _state = ManagedServerState.NeedVcRedist;
+                    _detail = "Visual C++ runtime missing";
                 }
                 else if (stage == "NO_MODELS")
                 {

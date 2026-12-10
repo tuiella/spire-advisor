@@ -376,6 +376,10 @@ public static class UiLocator
 /// </summary>
 public sealed class Highlighter
 {
+    /// <summary>How strong the marks are drawn (0.1 .. 1): everything but map nodes, and map nodes.</summary>
+    public float Strength = 1f;
+    public float MapStrength = 1f;
+
     private sealed class Mark
     {
         public Panel Frame = null!;
@@ -546,7 +550,11 @@ public sealed class Highlighter
             float pad = wide ? 0 : 6 * _scale;
             m.Frame.Position = r.Position - new Vector2(pad, pad);
             m.Frame.Size = r.Size + new Vector2(2 * pad, 2 * pad);
-            m.Frame.Modulate = new Color(1, 1, 1, m.Rank == 0 ? pulse : 0.8f);
+            float strength = Math.Clamp(n is NMapPoint ? MapStrength : Strength, 0.1f, 1f);
+            // weaker marks also stop pulsing, so a faint frame does not flicker
+            float frameAlpha = m.Rank == 0 ? Mathf.Lerp(0.85f, pulse, strength) : 0.8f;
+            m.Frame.Modulate = new Color(1, 1, 1, frameAlpha * strength);
+            m.Badge.Modulate = new Color(1, 1, 1, 0.35f + 0.65f * strength);
             m.Frame.Visible = !m.BadgeOnly;
             m.Badge.ResetSize();
             Vector2 bs = m.Badge.Size;

@@ -39,6 +39,14 @@ public sealed class FeedbackPanel
 
     private readonly CanvasLayer _layer;
     private readonly PanelContainer _panel;
+
+    public void SetOpacity(float a)
+    {
+        if (_panel != null && GodotObject.IsInstanceValid(_panel))
+        {
+            _panel.Modulate = new Color(1f, 1f, 1f, Math.Clamp(a, 0.1f, 1f));
+        }
+    }
     private readonly Label _title;
     private readonly Label _pageLabel;
     private readonly Label _summary;

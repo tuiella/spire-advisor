@@ -67,8 +67,13 @@ public sealed class Config
     // Which of the player's decisions are kept for the Feedback window.
     [JsonPropertyName("feedback_in_combat")] public bool FeedbackCombat { get; set; } = true;
     [JsonPropertyName("feedback_in_card_select")] public bool FeedbackCard { get; set; } = true;
-    [JsonPropertyName("feedback_in_map")] public bool FeedbackMap { get; set; } = false;
+    [JsonPropertyName("feedback_in_map")] public bool FeedbackMap { get; set; } = true;
     [JsonPropertyName("feedback_in_relic")] public bool FeedbackRelic { get; set; } = false;
+    [JsonPropertyName("opacity_highlight")] public int OpacityHighlight { get; set; } = 100;
+    [JsonPropertyName("opacity_map_highlight")] public int OpacityMapHighlight { get; set; } = 100;
+    [JsonPropertyName("opacity_hud")] public int OpacityHud { get; set; } = 100;
+    [JsonPropertyName("opacity_feedback")] public int OpacityFeedback { get; set; } = 100;
+    [JsonPropertyName("feedback_in_ancient")] public bool FeedbackAncient { get; set; } = true;
     [JsonPropertyName("feedback_in_other")] public bool FeedbackOther { get; set; } = false;
     // Show the swing number only after a decision where the player picked something other than the AI's top choice.
     [JsonPropertyName("winrate_popup_only_if_differ")] public bool WinratePopupOnlyWhenDiffer { get; set; } = true;
@@ -86,6 +91,7 @@ public sealed class Config
 
     // ---- Watchable Auto-Play (ALL OFF by default; press F10 in-game to toggle) ----
     [JsonPropertyName("autoplay_enabled")] public bool AutoplayEnabled { get; set; } = false;
+    [JsonPropertyName("autoplay_lethal_guard")] public bool AutoplayLethalGuard { get; set; } = true;
     [JsonPropertyName("autoplay_auto_restart")] public bool AutoplayAutoRestart { get; set; } = false;
     [JsonPropertyName("autoplay_game_mode")] public string AutoplayGameMode { get; set; } = "AUTO";
     [JsonPropertyName("autoplay_character")] public string AutoplayCharacter { get; set; } = "AUTO";
@@ -144,6 +150,10 @@ public sealed class Config
         TopN = Math.Clamp(TopN, 1, 16);
         WinratePopupMinPp = double.IsFinite(WinratePopupMinPp) ? Math.Clamp(WinratePopupMinPp, 0.1, 20.0) : 0.5;
         HighlightTopK = Math.Clamp(HighlightTopK, 0, 16);
+        OpacityHighlight = Math.Clamp(OpacityHighlight, 10, 100);
+        OpacityMapHighlight = Math.Clamp(OpacityMapHighlight, 10, 100);
+        OpacityHud = Math.Clamp(OpacityHud, 10, 100);
+        OpacityFeedback = Math.Clamp(OpacityFeedback, 10, 100);
         AutoplayGameMode = NormalizeAutoplayGameMode(AutoplayGameMode);
         AutoplayCharacter = string.IsNullOrWhiteSpace(AutoplayCharacter) ? "AUTO" : AutoplayCharacter.Trim().ToUpperInvariant();
         AutoplayAscension = Math.Clamp(AutoplayAscension, -1, 10);
@@ -170,7 +180,12 @@ public sealed class Config
         AssistClickEnabled = d.AssistClickEnabled;
         ShowTopbarWinrate = d.ShowTopbarWinrate;
         AutoplayAutoRestart = d.AutoplayAutoRestart;
+        AutoplayLethalGuard = d.AutoplayLethalGuard;
         AutoplayGameMode = d.AutoplayGameMode;
+        OpacityHighlight = d.OpacityHighlight;
+        OpacityMapHighlight = d.OpacityMapHighlight;
+        OpacityHud = d.OpacityHud;
+        OpacityFeedback = d.OpacityFeedback;
         AutoplayCharacter = d.AutoplayCharacter;
         AutoplayAscension = d.AutoplayAscension;
         BackgroundKeepAlive = d.BackgroundKeepAlive;
@@ -191,7 +206,7 @@ public sealed class Config
     {
         if (!File.Exists(path))
         {
-            Config c = new Config { KeyLayout = 8 };
+            Config c = new Config { KeyLayout = 9 };
             c.Save(path);
             return c;
         }
@@ -272,10 +287,22 @@ public sealed class Config
             loaded.AssistKey = AddSecond(loaded.AssistKey, "F9");
             try { loaded.Save(path); } catch { }
         }
+        if (loaded.KeyLayout < 9)
+        {
+            // Map choices are shown by default in both the swing display and the feedback window (one-time switch-on).
+            bool from8 = loaded.KeyLayout == 8;
+            loaded.WinratePopupMap = true;
+            loaded.FeedbackMap = true;
+            if (from8)
+            {
+                loaded.KeyLayout = 9;
+                try { loaded.Save(path); } catch { }
+            }
+        }
         if (loaded.KeyLayout < 8)
         {
             // The function keys are the main keys; Shift / Ctrl are the second keys.
-            loaded.KeyLayout = 8;
+            loaded.KeyLayout = 9;
             if (string.Equals(loaded.HighlightKey, "Shift / F6", StringComparison.OrdinalIgnoreCase)) loaded.HighlightKey = "F6 / Shift";
             if (string.Equals(loaded.AssistKey, "Ctrl / F9", StringComparison.OrdinalIgnoreCase)) loaded.AssistKey = "F9 / Ctrl";
             try { loaded.Save(path); } catch { }

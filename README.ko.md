@@ -41,6 +41,13 @@
 
 원본 v1.8.0을 쓰고 있다면 `SpireAdvisor.dll`만 바꿔도 됩니다. v1.7.4 이하나 이전 한글판(ko1~ko3)에서 올릴 때는 `server` 폴더도 함께 바꿔야 합니다.
 
+## 문제 해결
+
+- **"첫 설정 … 설치 중"이 계속 반복될 때**: Microsoft Visual C++ 2015-2022 재배포 패키지(x64)가 없으면 PyTorch를 불러오지 못해 설치가 되풀이됩니다. [vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe)를 설치한 뒤 게임을 다시 켜세요. 이 판부터는 확률창에 안내와 내려받기 버튼이 뜹니다.
+- **첫 설정이 오래 걸릴 때**: PyTorch가 수백 MB라 처음 한 번은 몇 분이 걸립니다. Python 3.11이나 3.12를 미리 설치해 두면("Add python.exe to PATH" 체크) Python 내려받기 단계를 건너뜁니다.
+- **"최소 게임 버전 0.114.0을 요구"라고 뜰 때**: 게임이 그보다 낮은 버전입니다. 스팀에서 게임을 업데이트하거나 베타 브랜치 설정을 확인하세요.
+- **그래도 안 될 때**: 확률창의 "설정 로그 보기"로 열리는 `%LOCALAPPDATA%\SpireAdvisor\server_bootstrap.log`를 Issues에 붙여 주세요.
+
 ## 빌드
 
 원본 [README](README.md)의 빌드 방법과 같습니다. `mod/refs/`에 게임 DLL을 넣고 `dotnet build mod/SpireAdvisor.csproj -c Release`를 실행합니다.

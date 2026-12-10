@@ -785,6 +785,7 @@ public sealed class SettingsPanel
         AddTogglePill(fbRow, L3("选牌", "Card Select", "카드 선택"), () => _cfg.FeedbackCard, v => { _cfg.FeedbackCard = v; NotifyChanged(immediateSave: true); });
         AddTogglePill(fbRow, L3("地图", "Map", "지도"), () => _cfg.FeedbackMap, v => { _cfg.FeedbackMap = v; NotifyChanged(immediateSave: true); });
         AddTogglePill(fbRow, L3("遗物/奖励", "Relics", "유물·보상"), () => _cfg.FeedbackRelic, v => { _cfg.FeedbackRelic = v; NotifyChanged(immediateSave: true); });
+        AddTogglePill(fbRow, L3("古神遗物", "Ancient Relics", "고대의 존재 유물"), () => _cfg.FeedbackAncient, v => { _cfg.FeedbackAncient = v; NotifyChanged(immediateSave: true); });
         AddTogglePill(fbRow, L3("其他", "Other", "기타"), () => _cfg.FeedbackOther, v => { _cfg.FeedbackOther = v; NotifyChanged(immediateSave: true); });
         HBoxContainer fbHistRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         fbHistRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
@@ -992,6 +993,9 @@ public sealed class SettingsPanel
         toggleRow2.AddThemeConstantOverride("separation", (int)(8 * _scale));
         body.AddChild(toggleRow2);
 
+        AddTogglePill(toggleRow2, L3("结束回合会死时暂停自动", "Pause Before a Lethal End Turn", "죽는 턴 종료 전에 자동 멈춤"),
+            () => _cfg.AutoplayLethalGuard,
+            v => { _cfg.AutoplayLethalGuard = v; NotifyChanged(immediateSave: true); });
         AddTogglePill(toggleRow2, zh ? "结算后自动开新局" : Labels.Ko("Auto-Restart After Run", "끝나면 새 게임 자동 시작"),
             () => _cfg.AutoplayAutoRestart,
             v => { _cfg.AutoplayAutoRestart = v; NotifyChanged(immediateSave: true); });
@@ -1097,6 +1101,12 @@ public sealed class SettingsPanel
                 NotifyChanged(immediateSave: true);
             },
             idx => idx == 0 ? (zh ? "跟随上局" : Labels.Ko("Follow Last", "지난 판과 같게")) : $"A{idx - 1}");
+
+        AddSectionHeader(body, L3("界面显示强度", "On-Screen Strength", "화면 표시 진하기"));
+        AddTimerRow(body, L3("选项高亮：卡牌、奖励、事件", "Highlights: cards, rewards, events", "선택지 강조: 카드·보상·이벤트"), 10, 100, 100, 5, () => _cfg.OpacityHighlight, v => _cfg.OpacityHighlight = v, null, "%");
+        AddTimerRow(body, L3("选项高亮：地图节点", "Highlights: map nodes", "선택지 강조: 지도 갈림길"), 10, 100, 100, 5, () => _cfg.OpacityMapHighlight, v => _cfg.OpacityMapHighlight = v, null, "%");
+        AddTimerRow(body, L3("概率窗口", "Probability window", "확률창"), 10, 100, 100, 5, () => _cfg.OpacityHud, v => _cfg.OpacityHud = v, null, "%");
+        AddTimerRow(body, L3("选择反馈窗口", "Choice feedback window", "선택 피드백 창"), 10, 100, 100, 5, () => _cfg.OpacityFeedback, v => _cfg.OpacityFeedback = v, null, "%");
 
         // ---- Section 2: Combat & Action Delays ----
         body = pageSpeed;
@@ -1692,7 +1702,7 @@ public sealed class SettingsPanel
         void Sync()
         {
             bool on = getter();
-            b.Text = (on ? "✓ " : "") + label();
+            b.Text = label();
             b.AddThemeColorOverride("font_color", on ? Colors.White : SoftText);
             b.AddThemeColorOverride("font_hover_color", Colors.White);
             b.AddThemeStyleboxOverride("normal", on ? onNormal : offNormal);
@@ -1767,7 +1777,8 @@ public sealed class SettingsPanel
         int stepMs,
         Func<int> getter,
         Action<int> setter,
-        string? zeroLabel = null)
+        string? zeroLabel = null,
+        string? unit = null)
     {
         HBoxContainer row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         row.AddThemeConstantOverride("separation", (int)(6 * _scale));
@@ -1819,7 +1830,7 @@ public sealed class SettingsPanel
                 slider.MaxValue = Math.Min(hardMaxMs, v);
             }
             slider.Value = v;
-            valLbl.Text = FormatMs(v, zeroLabel);
+            valLbl.Text = unit != null ? v + unit : FormatMs(v, zeroLabel);
             valLbl.AddThemeColorOverride("font_color", v == 0 && zeroLabel != null ? SoftText : Hud.Cream);
         }
 
