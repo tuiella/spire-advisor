@@ -31,7 +31,7 @@ public sealed class WinRatePopup
         parent.AddChild(_layer);
     }
 
-    public void Show(double deltaPp, Vector2? anchor)
+    public void Show(double deltaPp, Vector2? anchor, string prefix = "")
     {
         try
         {
@@ -45,7 +45,7 @@ public sealed class WinRatePopup
             float mag = (float)Math.Clamp(Math.Abs(deltaPp) / 10.0, 0.0, 1.0);
             Label l = new Label
             {
-                Text = (drop ? "-" : "+") + Math.Abs(deltaPp).ToString("0.0") + "%p",
+                Text = (string.IsNullOrEmpty(prefix) ? "" : prefix + " ") + (drop ? "-" : "+") + Math.Abs(deltaPp).ToString("0.0") + "%p",
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 HorizontalAlignment = HorizontalAlignment.Center,
             };

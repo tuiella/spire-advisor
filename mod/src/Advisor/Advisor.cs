@@ -40,6 +40,59 @@ public sealed class AdvisorLoop : IDisposable
     private readonly ChoiceLog _choices = new ChoiceLog();
     private readonly WinRatePopup _winPopup;
     private readonly FeedbackPanel _feedback;
+    private bool _lastChoiceDiffered;
+    private bool _lastChoiceMine;
+    private double? _lastChoiceProb;
+    private DecisionKind _lastChoiceKind;
+
+    /// <summary>
+    /// True when the resolved decision was a real choice between things: at least two options, and not just a
+    /// confirm / cancel step (those carry no card, relic or other object).
+    /// </summary>
+    private bool WasRealChoice()
+    {
+        if (_askedLabels.Count < 2 || _askedKind == DecisionKind.Confirm)
+        {
+            return false;
+        }
+        int real = 0;
+        foreach (LegalAction a in _asked)
+        {
+            if (a.Verb != Verb.ConfirmSelection && a.Verb != Verb.Cancel && a.Source.Kind != RefKind.ConfirmChoice)
+            {
+                real++;
+            }
+        }
+        return real >= 2;
+    }
+
+    /// <summary>A sloppy move in combat is called out even when the win rate barely moves.</summary>
+    private bool InaccurateCombatMove() =>
+        _lastChoiceKind == DecisionKind.Combat && _lastChoiceDiffered && (_lastChoiceProb ?? 0.0) < 0.10;
+
+    /// <summary>Short verdict shown in front of the swing number, based on how the player's pick compares with the AI's.</summary>
+    private string SwingVerdict()
+    {
+        if (!_lastChoiceDiffered)
+        {
+            return Labels.Chinese ? "最佳选择!" : Labels.Ko("Best pick!", "최선의 선택!");
+        }
+        double p = (_lastChoiceProb ?? 0.0) * 100.0;
+        string inaccurate = Labels.Chinese ? "不准确的一手?" : Labels.Ko("Inaccurate?", "부정확한 수?");
+        if (InaccurateCombatMove())
+        {
+            return inaccurate;
+        }
+        if (p >= 10.0)
+        {
+            return Labels.Chinese ? "妙手?" : Labels.Ko("Brilliant?", "묘수?");
+        }
+        if (p >= 1.0)
+        {
+            return Labels.Chinese ? "失误?" : Labels.Ko("Mistake?", "잘못된 선택?");
+        }
+        return inaccurate;
+    }
 
     /// <summary>Called by AutoPlay right before it clicks, so the choice record only counts the player's own decisions.</summary>
     public void NoteAiAction() => _aiActed = true;
@@ -49,12 +102,12 @@ public sealed class AdvisorLoop : IDisposable
         _highlightKey = ParseKeyOrDefault(_cfg.HighlightKey, Key.F6);
         _detailKey = ParseKeyOrDefault(_cfg.DetailKey, Key.F7);
         _toggleKey = ParseKeyOrDefault(_cfg.ToggleKey, Key.F8);
-        _assistKey = ParseKeyOrDefault(_cfg.AssistKey, Key.F9);
-        _autoplayKey = ParseKeyOrDefault(_cfg.AutoplayKey, Key.F10);
+        _assistKey = ParseKeyOrDefault(_cfg.AssistKey, Key.F2);
+        _autoplayKey = ParseKeyOrDefault(_cfg.AutoplayKey, Key.F3);
         _settingsKey = ParseKeyOrDefault(_cfg.SettingsKey, Key.F11);
         _combatOnlyKey = ParseKeyOrDefault(_cfg.AutoplayCombatOnlyKey, Key.F4);
         _nonCombatKey = ParseKeyOrDefault(_cfg.AutoplayNonCombatKey, Key.F5);
-        _customKey = ParseKeyOrDefault(_cfg.AutoplayCustomKey, Key.F3);
+        _customKey = ParseKeyOrDefault(_cfg.AutoplayCustomKey, Key.None);
     }
     private bool _combatOnlyDown, _nonCombatDown;
     private bool _lastWaitingForPlayer;
@@ -150,6 +203,8 @@ public sealed class AdvisorLoop : IDisposable
         _topBarWinRate = new TopBarWinRate(cfg.ShowTopbarWinrate);
         _winPopup = new WinRatePopup(root, cfg.HudScale);
         _feedback = new FeedbackPanel(root, cfg.HudScale);
+        _topBarWinRate.Clicked = () => _feedback.Toggle();
+        ChoiceLog.Prune(14);
         _marks = new Highlighter(root, cfg.HudScale) { Enabled = cfg.HighlightEnabled };
         _settings = new SettingsPanel(
             root,
@@ -821,8 +876,8 @@ public sealed class AdvisorLoop : IDisposable
                     : (zh ? "战斗手动" : Labels.Ko("AUTO: NO COMBAT", "자동: 전투 제외"));
             case AutoPlayScope.Custom:
                 return _autoPlay.WaitingForPlayer
-                    ? (zh ? "自定义自动(等待玩家)" : Labels.Ko("AUTO: CUSTOM (your turn)", "자동: 선택 범위 (내 차례)"))
-                    : (zh ? "自定义自动" : Labels.Ko("AUTO: CUSTOM", "자동: 선택 범위"));
+                    ? (zh ? "自定义自动(等待玩家)" : Labels.Ko("AUTO: CUSTOM (your turn)", "자동: 커스텀 (내 차례)"))
+                    : (zh ? "自定义自动" : Labels.Ko("AUTO: CUSTOM", "자동: 커스텀"));
             default:
                 return zh ? "自动运行" : Labels.Ko("AUTO", "자동 플레이");
         }
@@ -838,7 +893,7 @@ public sealed class AdvisorLoop : IDisposable
         bool st = Input.IsKeyPressed(_settingsKey);
         bool co = Input.IsKeyPressed(_combatOnlyKey);
         bool nc = Input.IsKeyPressed(_nonCombatKey);
-        bool cu = Input.IsKeyPressed(_customKey);
+        bool cu = _customKey != Key.None && Input.IsKeyPressed(_customKey);
 
         // While a hotkey is being re-bound in Settings, key presses must not trigger any action.
         if (!_settings.SuppressHotkeys)
@@ -1111,8 +1166,27 @@ public sealed class AdvisorLoop : IDisposable
             : InputLog.Match(_asked, InputLog.Events);
         InputLog.Events.Clear();
         _prevAction = action;
+        _lastChoiceDiffered = false;
+        _lastChoiceMine = false;
+        _lastChoiceProb = null;
         try
         {
+            if (!_aiActed && WasRealChoice() && action >= 0 && action < _askedLabels.Count && _askedReply?["actions"] is JsonArray topActs && topActs.Count > 0)
+            {
+                _lastChoiceMine = true;
+                _lastChoiceKind = _askedKind;
+                foreach (JsonNode? n in topActs)
+                {
+                    if (n != null && (int)n["row"]! == action)
+                    {
+                        _lastChoiceProb = Num(n["prob"]);
+                        break;
+                    }
+                }
+                int top = (int)topActs[0]!["row"]!;
+                _lastChoiceDiffered = top >= 0 && top < _askedLabels.Count && top != action
+                    && !string.Equals(_askedLabels[top], _askedLabels[action], StringComparison.Ordinal);
+            }
             RecordManualChoice(action);
             RecordFeedback(action);
         }
@@ -1157,7 +1231,20 @@ public sealed class AdvisorLoop : IDisposable
     /// <summary>Stores the resolved decision (options, percentages, what was picked) for the Feedback window.</summary>
     private void RecordFeedback(int action)
     {
-        if (action < 0 || action >= _askedLabels.Count || _askedReply?["actions"] is not JsonArray acts || acts.Count == 0)
+        // Only the player's own decisions are worth reviewing; anything the AI clicked is left out.
+        if (_aiActed || !WasRealChoice() || action < 0 || action >= _askedLabels.Count || _askedReply?["actions"] is not JsonArray acts || acts.Count == 0)
+        {
+            return;
+        }
+        bool wanted = _askedKind switch
+        {
+            DecisionKind.Combat => _cfg.FeedbackCombat,
+            DecisionKind.Map => _cfg.FeedbackMap,
+            DecisionKind.CardReward or DecisionKind.CardSelect or DecisionKind.Bundle => _cfg.FeedbackCard,
+            DecisionKind.Reward or DecisionKind.Treasure => _cfg.FeedbackRelic,
+            _ => _cfg.FeedbackOther,
+        };
+        if (!wanted)
         {
             return;
         }
@@ -1649,21 +1736,27 @@ public sealed class AdvisorLoop : IDisposable
         double? pwin = Num(reply["pwin"]);
         if (pwin.HasValue)
         {
-            bool popupHere = _askedKind switch
+            // Judge the decision that was just made (not the screen that is showing now), once, on the first
+            // estimate that follows it.
+            if (_lastChoiceMine)
             {
-                DecisionKind.Combat => _cfg.WinratePopupCombat,
-                DecisionKind.Map => _cfg.WinratePopupMap,
-                DecisionKind.CardReward or DecisionKind.CardSelect or DecisionKind.Bundle => _cfg.WinratePopupCard,
-                DecisionKind.Reward or DecisionKind.Treasure => _cfg.WinratePopupRelic,
-                _ => _cfg.WinratePopupOther,
-            };
-            if (_runPwin.HasValue && _cfg.WinratePopupEnabled && popupHere)
-            {
-                double deltaPp = (pwin.Value - _runPwin.Value) * 100.0;
-                if (Math.Abs(deltaPp) >= Math.Max(0.1, _cfg.WinratePopupMinPp))
+                _lastChoiceMine = false;
+                bool popupHere = _lastChoiceKind switch
                 {
-                    _winPopup.Show(deltaPp, _topBarWinRate.PopupAnchor);
-                    _topBarWinRate.Flash(deltaPp < 0);
+                    DecisionKind.Combat => _cfg.WinratePopupCombat,
+                    DecisionKind.Map => _cfg.WinratePopupMap,
+                    DecisionKind.CardReward or DecisionKind.CardSelect or DecisionKind.Bundle => _cfg.WinratePopupCard,
+                    DecisionKind.Reward or DecisionKind.Treasure => _cfg.WinratePopupRelic,
+                    _ => _cfg.WinratePopupOther,
+                };
+                if (_runPwin.HasValue && _cfg.WinratePopupEnabled && popupHere && (!_cfg.WinratePopupOnlyWhenDiffer || _lastChoiceDiffered))
+                {
+                    double deltaPp = (pwin.Value - _runPwin.Value) * 100.0;
+                    if (Math.Abs(deltaPp) >= Math.Max(0.1, _cfg.WinratePopupMinPp) || InaccurateCombatMove())
+                    {
+                        _winPopup.Show(deltaPp, _topBarWinRate.PopupAnchor, SwingVerdict());
+                        _topBarWinRate.Flash(deltaPp < 0);
+                    }
                 }
             }
             _choices.OnPwin(pwin.Value);

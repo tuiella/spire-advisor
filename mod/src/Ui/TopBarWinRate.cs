@@ -52,6 +52,9 @@ public sealed class TopBarWinRate : IDisposable
         _enabled = enabled;
     }
 
+    /// <summary>Called when the player clicks the top-bar win rate.</summary>
+    public Action? Clicked;
+
     private double _flashAge = -1;
     private bool _flashDrop;
 
@@ -214,6 +217,16 @@ public sealed class TopBarWinRate : IDisposable
             Name = NodeName,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             CustomMinimumSize = new Vector2(0, 80),
+        };
+        wrap.MouseFilter = Control.MouseFilterEnum.Stop;
+        wrap.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
+        wrap.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left && mb.Pressed)
+            {
+                Clicked?.Invoke();
+                wrap.AcceptEvent();
+            }
         };
         wrap.AddThemeConstantOverride("margin_left", 6);
         wrap.AddThemeConstantOverride("margin_right", 20);

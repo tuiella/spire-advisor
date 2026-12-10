@@ -133,6 +133,7 @@ public sealed class Hud
         _model.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _feedbackBtn = MakeHeaderButton(head, "");
         _feedbackBtn.Pressed += () => FeedbackRequested?.Invoke();
+        _feedbackBtn.Visible = false;
         _detailBtn = MakeHeaderButton(head, "");
         _detailBtn.Pressed += () => DetailRequested?.Invoke();
         _hideBtn = MakeHeaderButton(head, "");
@@ -142,6 +143,16 @@ public sealed class Hud
 
         HBoxContainer metrics = Row(v, 14);
         _win = MakeLabel(metrics, "", 18, Cream, bold: true);
+        _win.MouseFilter = Control.MouseFilterEnum.Stop;
+        _win.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
+        _win.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left && mb.Pressed)
+            {
+                FeedbackRequested?.Invoke();
+                _win.AcceptEvent();
+            }
+        };
         _value = MakeLabel(metrics, "", 15, Cream);
         _hp = MakeLabel(metrics, "", 15, Cream);
         _floors = MakeLabel(metrics, "", 15, Cream);
@@ -223,9 +234,14 @@ public sealed class Hud
         _layer.AddChild(_mini);
         _eyeBtn = MakeHeaderButton(_mini, "👁");
         _eyeBtn.AddThemeFontSizeOverride("font_size", Math.Max(12, (int)(17 * scale)));
-        _eyeBtn.Pressed += () => HideRequested?.Invoke();
+        _eyeBtn.GuiInput += OnEyeInput;
         _miniFeedbackBtn = MakeHeaderButton(_mini, "");
         _miniFeedbackBtn.Pressed += () => FeedbackRequested?.Invoke();
+        _miniFeedbackBtn.Visible = false;
+        Button miniSettingsBtn = MakeHeaderButton(_mini, "⚙");
+        miniSettingsBtn.AddThemeFontSizeOverride("font_size", Math.Max(12, (int)(17 * scale)));
+        miniSettingsBtn.TooltipText = SpireAdvisor.Decisions.Labels.Chinese ? "设置" : SpireAdvisor.Decisions.Labels.Ko("Settings", "설정");
+        miniSettingsBtn.Pressed += () => OpenSettings?.Invoke();
         _mini.Position = position;
         _mini.Visible = !visible;
         SetKeysHint("F7", "F8", "F11");
@@ -241,6 +257,7 @@ public sealed class Hud
         string fb = zh ? "反馈" : SpireAdvisor.Decisions.Labels.Ko("Feedback", "피드백");
         _feedbackBtn.Text = fb;
         _miniFeedbackBtn.Text = fb;
+        _win.TooltipText = zh ? "点击查看刚才选择的反馈" : SpireAdvisor.Decisions.Labels.Ko("Click: feedback on your last decision", "누르면 방금 선택의 피드백 보기");
         _feedbackBtn.TooltipText = _miniFeedbackBtn.TooltipText = zh ? "查看刚才选择的各选项概率" : SpireAdvisor.Decisions.Labels.Ko("Show the percentages of the last decision's options", "방금 선택지들의 확률 보기");
         _eyeBtn.TooltipText = zh ? $"显示 SpireAdvisor ({toggle})" : SpireAdvisor.Decisions.Labels.Ko($"Show SpireAdvisor ({toggle})", $"SpireAdvisor 보이기 ({toggle})");
         _settingsBtn.Text = zh ? $"⚙ 设置({settings})" : SpireAdvisor.Decisions.Labels.Ko($"⚙ Settings({settings})", $"⚙ 설정({settings})");
@@ -375,6 +392,52 @@ public sealed class Hud
         r.Delta.HorizontalAlignment = HorizontalAlignment.Right;
         r.Root.Visible = false;
         return r;
+    }
+
+    private bool _eyeDown, _eyeDragged;
+    private Vector2 _eyeDownAt, _eyeOffset;
+
+    /// <summary>Eye icon: a plain click shows the HUD again, a drag moves it (and the hidden HUD with it).</summary>
+    private void OnEyeInput(InputEvent e)
+    {
+        if (e is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
+        {
+            if (mb.Pressed)
+            {
+                _eyeDown = true;
+                _eyeDragged = false;
+                _eyeDownAt = mb.GlobalPosition;
+                _eyeOffset = mb.GlobalPosition - _mini.Position;
+            }
+            else if (_eyeDown)
+            {
+                _eyeDown = false;
+                if (_eyeDragged)
+                {
+                    Moved?.Invoke(_panel.Position);
+                }
+                else
+                {
+                    HideRequested?.Invoke();
+                }
+            }
+            _eyeBtn.AcceptEvent();
+        }
+        else if (e is InputEventMouseMotion mm && _eyeDown)
+        {
+            if (!_eyeDragged && mm.GlobalPosition.DistanceTo(_eyeDownAt) < 6f)
+            {
+                return;
+            }
+            _eyeDragged = true;
+            Vector2 vp = _panel.GetViewportRect().Size;
+            Vector2 p = mm.GlobalPosition - _eyeOffset;
+            p.X = Math.Clamp(p.X, 0, Math.Max(0, vp.X - _mini.Size.X));
+            p.Y = Math.Clamp(p.Y, 0, Math.Max(0, vp.Y - 40));
+            _mini.Position = p;
+            _panel.Position = p;
+            _eyeBtn.AcceptEvent();
+        }
     }
 
     private void OnGuiInput(InputEvent e)

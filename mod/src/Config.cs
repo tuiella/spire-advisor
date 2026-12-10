@@ -27,13 +27,13 @@ public sealed class Config
     [JsonPropertyName("highlight_key")] public string HighlightKey { get; set; } = "F6";
     [JsonPropertyName("detail_key")] public string DetailKey { get; set; } = "F7";
     [JsonPropertyName("toggle_key")] public string ToggleKey { get; set; } = "F8";
-    [JsonPropertyName("assist_key")] public string AssistKey { get; set; } = "F9";
-    [JsonPropertyName("autoplay_key")] public string AutoplayKey { get; set; } = "F10";
+    [JsonPropertyName("assist_key")] public string AssistKey { get; set; } = "F2";
+    [JsonPropertyName("autoplay_key")] public string AutoplayKey { get; set; } = "F3";
     // Scoped auto-play: AI plays only combats (F4) / AI plays everything except combats (F5).
     [JsonPropertyName("autoplay_combat_only_key")] public string AutoplayCombatOnlyKey { get; set; } = "F4";
     [JsonPropertyName("autoplay_non_combat_key")] public string AutoplayNonCombatKey { get; set; } = "F5";
     // Custom-scope auto-play (F3): AI plays only the categories ticked below.
-    [JsonPropertyName("autoplay_custom_key")] public string AutoplayCustomKey { get; set; } = "F3";
+    [JsonPropertyName("autoplay_custom_key")] public string AutoplayCustomKey { get; set; } = "";
     [JsonPropertyName("auto_scope_combat_normal")] public bool AutoCombatNormal { get; set; } = true;
     [JsonPropertyName("auto_scope_combat_elite")] public bool AutoCombatElite { get; set; } = false;
     [JsonPropertyName("auto_scope_combat_boss")] public bool AutoCombatBoss { get; set; } = false;
@@ -46,13 +46,23 @@ public sealed class Config
 
     // ---- Win-rate swing popup & manual-choice record ----
     [JsonPropertyName("winrate_popup_enabled")] public bool WinratePopupEnabled { get; set; } = true;
-    [JsonPropertyName("winrate_popup_threshold_pp")] public double WinratePopupMinPp { get; set; } = 1.0;
+    [JsonPropertyName("winrate_popup_threshold_pp")] public double WinratePopupMinPp { get; set; } = 0.5;
     // Where the swing number may appear (it never appears anywhere else).
     [JsonPropertyName("winrate_popup_in_combat")] public bool WinratePopupCombat { get; set; } = true;
     [JsonPropertyName("winrate_popup_in_card_select")] public bool WinratePopupCard { get; set; } = true;
     [JsonPropertyName("winrate_popup_in_map")] public bool WinratePopupMap { get; set; } = true;
-    [JsonPropertyName("winrate_popup_in_relic")] public bool WinratePopupRelic { get; set; } = true;
+    [JsonPropertyName("winrate_popup_for_relic")] public bool WinratePopupRelic { get; set; } = false;
     [JsonPropertyName("winrate_popup_in_other")] public bool WinratePopupOther { get; set; } = false;
+    // Hotkey layout version: 2 = Full Auto F3 / Auto Combat F4 / Manual Combat F5 / Custom unbound / Assist F2.
+    [JsonPropertyName("key_layout")] public int KeyLayout { get; set; } = 0;
+    // Which of the player's decisions are kept for the Feedback window.
+    [JsonPropertyName("feedback_in_combat")] public bool FeedbackCombat { get; set; } = true;
+    [JsonPropertyName("feedback_in_card_select")] public bool FeedbackCard { get; set; } = true;
+    [JsonPropertyName("feedback_in_map")] public bool FeedbackMap { get; set; } = false;
+    [JsonPropertyName("feedback_in_relic")] public bool FeedbackRelic { get; set; } = false;
+    [JsonPropertyName("feedback_in_other")] public bool FeedbackOther { get; set; } = false;
+    // Show the swing number only after a decision where the player picked something other than the AI's top choice.
+    [JsonPropertyName("winrate_popup_only_if_differ")] public bool WinratePopupOnlyWhenDiffer { get; set; } = false;
     [JsonPropertyName("choice_log_enabled")] public bool ChoiceLogEnabled { get; set; } = true;
     [JsonPropertyName("settings_key")] public string SettingsKey { get; set; } = "F11";
 
@@ -100,7 +110,7 @@ public sealed class Config
         SelectedModel = string.IsNullOrWhiteSpace(SelectedModel) ? "auto" : SelectedModel.Trim();
         HudScale = float.IsFinite(HudScale) ? Math.Clamp(HudScale, 0.65f, 1.8f) : 1.0f;
         TopN = Math.Clamp(TopN, 1, 16);
-        WinratePopupMinPp = double.IsFinite(WinratePopupMinPp) ? Math.Clamp(WinratePopupMinPp, 0.1, 20.0) : 1.0;
+        WinratePopupMinPp = double.IsFinite(WinratePopupMinPp) ? Math.Clamp(WinratePopupMinPp, 0.1, 20.0) : 0.5;
         HighlightTopK = Math.Clamp(HighlightTopK, 0, 16);
         AutoplayCharacter = string.IsNullOrWhiteSpace(AutoplayCharacter) ? "AUTO" : AutoplayCharacter.Trim().ToUpperInvariant();
         AutoplayAscension = Math.Clamp(AutoplayAscension, -1, 10);
@@ -147,12 +157,30 @@ public sealed class Config
     {
         if (!File.Exists(path))
         {
-            Config c = new Config();
+            Config c = new Config { KeyLayout = 2 };
             c.Save(path);
             return c;
         }
         Config loaded = JsonSerializer.Deserialize<Config>(File.ReadAllText(path)) ?? throw new InvalidDataException("empty config " + path);
         loaded.ClampTimings();
+        if (loaded.KeyLayout < 2)
+        {
+            // One-time move of existing installs to the new default layout.
+            loaded.KeyLayout = 2;
+            loaded.AutoplayKey = "F3";
+            loaded.AutoplayCombatOnlyKey = "F4";
+            loaded.AutoplayNonCombatKey = "F5";
+            loaded.AutoplayCustomKey = "";
+            loaded.AssistKey = "F2";
+            foreach (string taken in new[] { "F2", "F3", "F4", "F5" })
+            {
+                if (string.Equals(loaded.HighlightKey, taken, StringComparison.OrdinalIgnoreCase)) loaded.HighlightKey = "F6";
+                if (string.Equals(loaded.DetailKey, taken, StringComparison.OrdinalIgnoreCase)) loaded.DetailKey = "F7";
+                if (string.Equals(loaded.ToggleKey, taken, StringComparison.OrdinalIgnoreCase)) loaded.ToggleKey = "F8";
+                if (string.Equals(loaded.SettingsKey, taken, StringComparison.OrdinalIgnoreCase)) loaded.SettingsKey = "F11";
+            }
+            try { loaded.Save(path); } catch { }
+        }
         return loaded;
     }
 

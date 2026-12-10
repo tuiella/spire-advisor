@@ -256,7 +256,16 @@ public sealed class FeedbackPanel
         card.AddChild(v);
 
         Vector2 artSize = new Vector2(w - 16 * _scale, 100 * _scale);
-        if (o.Image != null && GodotObject.IsInstanceValid(o.Image))
+        bool hasArt = false;
+        try
+        {
+            hasArt = o.Image != null && GodotObject.IsInstanceValid(o.Image) && o.Image.GetWidth() > 0;
+        }
+        catch
+        {
+            hasArt = false;
+        }
+        if (hasArt)
         {
             TextureRect art = new TextureRect
             {
@@ -271,7 +280,7 @@ public sealed class FeedbackPanel
         else
         {
             Label ph = MakeLabel(v, "◇", 30, new Color(Hud.GoldDim, 0.7f));
-            ph.CustomMinimumSize = new Vector2(artSize.X, 44 * _scale);
+            ph.CustomMinimumSize = artSize;
             ph.HorizontalAlignment = HorizontalAlignment.Center;
             ph.VerticalAlignment = VerticalAlignment.Center;
         }

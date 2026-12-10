@@ -136,4 +136,27 @@ public sealed class ChoiceLog
             : Labels.Ko($"This run: {Total} manual choices · {Agreed} matched AI ({rate:0}%) · {diff} differed{worst}",
                 $"이번 판: 직접 선택 {Total}번 · AI와 일치 {Agreed}번 ({rate:0}%) · 다른 선택 {diff}번{worst}");
     }
+
+    /// <summary>Deletes record files older than the given number of days so the folder does not grow forever.</summary>
+    public static void Prune(int keepDays)
+    {
+        try
+        {
+            if (!System.IO.Directory.Exists(Dir))
+            {
+                return;
+            }
+            DateTime limit = DateTime.Now.AddDays(-keepDays);
+            foreach (string f in System.IO.Directory.GetFiles(Dir, "choices-*.csv"))
+            {
+                if (System.IO.File.GetLastWriteTime(f) < limit)
+                {
+                    System.IO.File.Delete(f);
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
 }
