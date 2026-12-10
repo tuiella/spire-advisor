@@ -1,6 +1,6 @@
 # SpireAdvisor 한글·확장판
 
-[YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor) v1.7.4(슬레이 더 스파이어 2 v0.114.0용)를 고친 비공식 포크입니다. 원본과 같은 MIT 라이선스를 따릅니다.
+[YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor) v1.8.0(슬레이 더 스파이어 2 v0.114.0용)를 고친 비공식 포크입니다. 원본과 같은 MIT 라이선스를 따릅니다.
 
 ## 원본과 다른 점
 
@@ -39,7 +39,7 @@
 3. 모델 파일(`.pt`)은 들어 있지 않습니다. [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet)에서 받아 `mods\SpireAdvisor\models\`에 넣습니다.
 4. 모드를 켜면 세이브가 모드용 프로필로 분리됩니다. 설치 전에 프로필을 백업해 두세요.
 
-이미 원본 v1.7.4를 쓰고 있다면 `SpireAdvisor.dll`만 바꿔도 됩니다.
+원본 v1.8.0을 쓰고 있다면 `SpireAdvisor.dll`만 바꿔도 됩니다. v1.7.4 이하나 이전 한글판(ko1~ko3)에서 올릴 때는 `server` 폴더도 함께 바꿔야 합니다.
 
 ## 빌드
 
