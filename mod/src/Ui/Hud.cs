@@ -13,6 +13,7 @@ public struct HudRow
     public bool Banned;
     public bool Best;
     public bool Pending;
+    public Texture2D? Image;
 }
 
 /// <summary>
@@ -76,7 +77,285 @@ public sealed class Hud
     private bool _dragging;
     private Vector2 _dragOffset;
 
-    public bool Detailed { get; private set; }
+    /// <summary>0 = basic (option cards in a row), 1 = detailed (metrics + full list), 2 = compact (small cards, no art).</summary>
+    public int Mode { get; private set; }
+    public bool Detailed => Mode == 1;
+    private const int MaxCards = 4;
+
+    // ---- Resize: drag the bottom-right corner; the whole panel is zoomed, and the factor is saved ----
+    public Action<float>? Zoomed;
+    public float Zoom { get; private set; } = 1f;
+    private Label _grip = null!;
+    private bool _resizing;
+    private float _resizeStartZoom;
+    private float _resizeStartDist;
+
+    public void SetZoom(float zoom)
+    {
+        Zoom = float.IsFinite(zoom) ? Math.Clamp(zoom, 0.5f, 2.5f) : 1f;
+        _panel.Scale = new Vector2(Zoom, Zoom);
+        ResetSize();
+        PlaceGrip();
+    }
+
+    private void PlaceGrip()
+    {
+        if (_grip == null || !GodotObject.IsInstanceValid(_grip))
+        {
+            return;
+        }
+        _grip.Visible = _panel.Visible;
+        Vector2 g = _grip.Size;
+        _grip.Position = _panel.Position + _panel.Size * Zoom - g + new Vector2(2, 2) * _scale;
+    }
+
+    private void OnGripInput(InputEvent e)
+    {
+        if (e is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
+        {
+            if (mb.DoubleClick)
+            {
+                _resizing = false;
+                SetZoom(1f);
+                Zoomed?.Invoke(Zoom);
+            }
+            else if (mb.Pressed)
+            {
+                _resizing = true;
+                _resizeStartZoom = Zoom;
+                _resizeStartDist = Math.Max(40f, (mb.GlobalPosition - _panel.Position).Length());
+            }
+            else if (_resizing)
+            {
+                _resizing = false;
+                Zoomed?.Invoke(Zoom);
+            }
+            _grip.AcceptEvent();
+        }
+        else if (e is InputEventMouseMotion mm && _resizing)
+        {
+            float dist = (mm.GlobalPosition - _panel.Position).Length();
+            Zoom = Math.Clamp(_resizeStartZoom * dist / _resizeStartDist, 0.5f, 2.5f);
+            _panel.Scale = new Vector2(Zoom, Zoom);
+            PlaceGrip();
+            _grip.AcceptEvent();
+        }
+    }
+    public Action<int>? ModeRequested;
+    private readonly Button[] _modeTabs = new Button[3];
+    private bool _thinking;
+
+    private StyleBoxFlat ModeTabStyle(bool open, bool hover)
+    {
+        StyleBoxFlat st = new StyleBoxFlat
+        {
+            BgColor = open ? new Color(0.17f, 0.31f, 0.39f, 1f) : hover ? new Color(0.12f, 0.22f, 0.28f, 1f) : new Color(0.07f, 0.11f, 0.15f, 0.90f),
+            BorderColor = open ? Gold : new Color(0.55f, 0.66f, 0.72f, hover ? 0.80f : 0.35f),
+        };
+        int w = open ? Math.Max(2, (int)(2 * _scale)) : Math.Max(1, (int)(1 * _scale));
+        st.BorderWidthTop = w;
+        st.BorderWidthLeft = w;
+        st.BorderWidthRight = w;
+        st.BorderWidthBottom = 0;
+        int r = Math.Max(3, (int)(7 * _scale));
+        st.CornerRadiusTopLeft = r;
+        st.CornerRadiusTopRight = r;
+        st.ContentMarginLeft = 9 * _scale;
+        st.ContentMarginRight = 9 * _scale;
+        st.ContentMarginTop = (open ? 5 : 3) * _scale;
+        st.ContentMarginBottom = (open ? 5 : 3) * _scale;
+        return st;
+    }
+    private HBoxContainer _cards = null!;
+    private HBoxContainer _metricsRow = null!;
+    private HSeparator _sep = null!;
+    private string _detailKeyHint = "F7";
+    private readonly List<CardNodes> _cardNodes = new List<CardNodes>();
+
+    private sealed class CardNodes
+    {
+        public PanelContainer Root = null!;
+        public StyleBoxFlat Style = null!;
+        public TextureRect Art = null!;
+        public Label Placeholder = null!;
+        public Label Name = null!;
+        public Label Pct = null!;
+        public ColorRect BarBg = null!;
+        public ColorRect Fill = null!;
+    }
+
+    public void SetMode(int mode)
+    {
+        Mode = ((mode % 3) + 3) % 3;
+        ApplyMode();
+    }
+
+    private void ApplyMode()
+    {
+        bool detail = Mode == 1;
+        _metricsRow.Visible = detail;
+        _context.Visible = detail;
+        _sep.Visible = detail;
+        _rows.Visible = detail;
+        _model.Visible = detail;
+        _cards.Visible = !detail;
+        _title.Text = detail ? "◆ SpireAdvisor" : "◆";
+        _panel.CustomMinimumSize = new Vector2(detail ? 520 * _scale : 0, 0);
+        bool zh = SpireAdvisor.Decisions.Labels.Chinese;
+        string name = Mode switch
+        {
+            1 => zh ? "详细" : SpireAdvisor.Decisions.Labels.Ko("Detailed", "상세"),
+            2 => zh ? "精简" : SpireAdvisor.Decisions.Labels.Ko("Compact", "간략히"),
+            _ => zh ? "基本" : SpireAdvisor.Decisions.Labels.Ko("Basic", "기본"),
+        };
+        _ = name;
+        _detailBtn.Visible = false;
+        string[] tabNames =
+        {
+            zh ? "基本" : SpireAdvisor.Decisions.Labels.Ko("Basic", "기본"),
+            zh ? "详细" : SpireAdvisor.Decisions.Labels.Ko("Detailed", "상세"),
+            zh ? "精简" : SpireAdvisor.Decisions.Labels.Ko("Compact", "간략히"),
+        };
+        for (int i = 0; i < _modeTabs.Length; i++)
+        {
+            Button tb = _modeTabs[i];
+            if (tb == null)
+            {
+                continue;
+            }
+            bool open = i == Mode;
+            tb.Text = tabNames[i];
+            tb.TooltipText = string.IsNullOrWhiteSpace(_detailKeyHint)
+                ? ""
+                : (zh ? $"{_detailKeyHint}：切换显示方式" : SpireAdvisor.Decisions.Labels.Ko($"{_detailKeyHint}: next view", $"{_detailKeyHint}: 다음 보기로 전환"));
+            tb.AddThemeColorOverride("font_color", open ? Gold : Muted);
+            tb.AddThemeColorOverride("font_hover_color", open ? Gold : Cream);
+            StyleBoxFlat st = ModeTabStyle(open, false);
+            tb.AddThemeStyleboxOverride("normal", st);
+            tb.AddThemeStyleboxOverride("hover", open ? st : ModeTabStyle(false, true));
+            tb.AddThemeStyleboxOverride("pressed", st);
+        }
+        ResetSize();
+    }
+
+    private CardNodes MakeCard(Control parent)
+    {
+        CardNodes c = new CardNodes();
+        c.Root = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        c.Style = new StyleBoxFlat { BgColor = new Color(0.10f, 0.13f, 0.17f, 0.92f), BorderColor = new Color(GoldDim, 0.55f) };
+        c.Style.SetBorderWidthAll(Math.Max(1, (int)(1 * _scale)));
+        c.Style.SetCornerRadiusAll(Math.Max(3, (int)(7 * _scale)));
+        c.Style.SetContentMarginAll(6 * _scale);
+        c.Root.AddThemeStyleboxOverride("panel", c.Style);
+        parent.AddChild(c.Root);
+        VBoxContainer col = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        col.AddThemeConstantOverride("separation", (int)(3 * _scale));
+        c.Root.AddChild(col);
+        c.Art = new TextureRect
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        col.AddChild(c.Art);
+        c.Placeholder = MakeLabel(col, "◇", 26, GoldDim);
+        c.Placeholder.HorizontalAlignment = HorizontalAlignment.Center;
+        c.Name = MakeLabel(col, "", 13, Cream);
+        c.Name.HorizontalAlignment = HorizontalAlignment.Center;
+        c.Name.ClipText = true;
+        c.Name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        c.Pct = MakeLabel(col, "", 17, Cream, bold: true);
+        c.Pct.HorizontalAlignment = HorizontalAlignment.Center;
+        c.BarBg = new ColorRect { Color = new Color(1f, 1f, 1f, 0.10f), MouseFilter = Control.MouseFilterEnum.Ignore };
+        col.AddChild(c.BarBg);
+        c.Fill = new ColorRect { Color = BarFill, MouseFilter = Control.MouseFilterEnum.Ignore };
+        c.BarBg.AddChild(c.Fill);
+        return c;
+    }
+
+    private void FillCards(IReadOnlyList<HudRow> rows)
+    {
+        bool compact = Mode == 2;
+        float w = (compact ? 96 : 118) * _scale;
+        Vector2 artSize = new Vector2(w, 80 * _scale);
+        bool anyArt = false;
+        if (!compact && Mode != 1)
+        {
+            for (int i = 0; i < _cardNodes.Count && i < rows.Count; i++)
+            {
+                try
+                {
+                    Texture2D? t = rows[i].Image;
+                    if (t != null && GodotObject.IsInstanceValid(t) && t.GetWidth() > 0)
+                    {
+                        anyArt = true;
+                        break;
+                    }
+                }
+                catch
+                {
+                }
+            }
+        }
+        for (int i = 0; i < _cardNodes.Count; i++)
+        {
+            CardNodes c = _cardNodes[i];
+            if (Mode == 1 || i >= rows.Count)
+            {
+                c.Root.Visible = false;
+                continue;
+            }
+            HudRow row = rows[i];
+            c.Root.Visible = true;
+            Texture2D? tex = null;
+            if (!compact)
+            {
+                try
+                {
+                    if (row.Image != null && GodotObject.IsInstanceValid(row.Image) && row.Image.GetWidth() > 0)
+                    {
+                        tex = row.Image;
+                    }
+                }
+                catch
+                {
+                    tex = null;
+                }
+            }
+            try
+            {
+                c.Art.Texture = tex;
+            }
+            catch
+            {
+                tex = null;
+            }
+            c.Art.Visible = tex != null;
+            c.Art.CustomMinimumSize = artSize;
+            c.Placeholder.Text = "";
+            c.Placeholder.Visible = anyArt && tex == null;
+            c.Placeholder.CustomMinimumSize = artSize;
+            string text = row.Text ?? "";
+            int colon = text.IndexOf(": ", StringComparison.Ordinal);
+            c.Name.Text = !compact && colon > 0 && colon + 2 < text.Length ? text.Substring(colon + 2) : text;
+            c.Name.TooltipText = text;
+            c.Name.CustomMinimumSize = new Vector2(w, 0);
+            c.Name.AddThemeFontSizeOverride("font_size", Math.Max(10, (int)((compact ? 12 : 13) * _scale)));
+            c.Name.AddThemeColorOverride("font_color", (row.Banned || row.Pending) ? Muted : row.Best ? Gold : Cream);
+            c.Pct.Text = row.Pending ? "…" : row.Banned ? "—" : (row.Prob * 100).ToString(row.Prob >= 0.995 ? "0" : row.Prob >= 0.1 ? "0.0" : "0.00") + "%";
+            c.Pct.AddThemeFontSizeOverride("font_size", Math.Max(10, (int)((compact ? 14 : 17) * _scale)));
+            c.Pct.AddThemeColorOverride("font_color", row.Pending ? Muted : row.Best ? Gold : Cream);
+            float barH = Math.Max(3, (compact ? 4 : 6) * _scale);
+            c.BarBg.CustomMinimumSize = new Vector2(w, barH);
+            c.Fill.Position = Vector2.Zero;
+            c.Fill.Size = new Vector2(row.Pending ? 0 : (float)Math.Clamp(row.Prob, 0, 1) * w, barH);
+            c.Fill.Color = row.Best ? BarBest : BarFill;
+            c.Style.BgColor = row.Best ? new Color(0.22f, 0.18f, 0.08f, 0.94f) : new Color(0.10f, 0.13f, 0.17f, 0.92f);
+            c.Style.BorderColor = row.Best ? Gold : new Color(GoldDim, 0.55f);
+            c.Style.SetBorderWidthAll(Math.Max(1, (int)((row.Best ? 2 : 1) * _scale)));
+            c.Style.SetContentMarginAll((compact ? 4 : 6) * _scale);
+        }
+    }
 
     public bool Visible => _panel.Visible;
 
@@ -104,7 +383,7 @@ public sealed class Hud
     public Hud(Node parent, float scale, Vector2 position, bool visible, bool detailed)
     {
         _scale = scale;
-        Detailed = detailed;
+        Mode = detailed ? 1 : 0;
         _layer = new CanvasLayer { Layer = 90, Name = "SpireAdvisorHud" };
         parent.AddChild(_layer);
         _panel = new PanelContainer { Name = "Panel", MouseFilter = Control.MouseFilterEnum.Stop };
@@ -127,6 +406,18 @@ public sealed class Hud
 
         HBoxContainer head = Row(v, 8);
         _title = MakeLabel(head, "◆ SpireAdvisor", 17, Gold, bold: true);
+        // View tabs (folder style): the open one is taller, lighter and gold-edged.
+        HBoxContainer modeTabs = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkEnd };
+        modeTabs.AddThemeConstantOverride("separation", (int)(2 * scale));
+        head.AddChild(modeTabs);
+        for (int i = 0; i < _modeTabs.Length; i++)
+        {
+            int tabMode = i;
+            Button tb = MakeHeaderButton(modeTabs, "");
+            tb.SizeFlagsVertical = Control.SizeFlags.ShrinkEnd;
+            tb.Pressed += () => ModeRequested?.Invoke(tabMode);
+            _modeTabs[i] = tb;
+        }
         _model = MakeLabel(head, "", 13, Muted);
         _model.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _model.ClipText = true;
@@ -141,7 +432,15 @@ public sealed class Hud
         _settingsBtn = MakeHeaderButton(head, "⚙");
         _settingsBtn.Pressed += () => OpenSettings?.Invoke();
 
+        ColorRect tabLine = new ColorRect
+        {
+            Color = new Color(Gold, 0.85f),
+            CustomMinimumSize = new Vector2(0, Math.Max(1, (int)(2 * scale))),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        v.AddChild(tabLine);
         HBoxContainer metrics = Row(v, 14);
+        _metricsRow = metrics;
         _win = MakeLabel(metrics, "", 18, Cream, bold: true);
         _win.MouseFilter = Control.MouseFilterEnum.Stop;
         _win.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
@@ -198,6 +497,14 @@ public sealed class Hud
         StyleBoxLine line = new StyleBoxLine { Color = new Color(Gold, 0.35f), Thickness = Math.Max(1, (int)scale) };
         sep.AddThemeStyleboxOverride("separator", line);
         v.AddChild(sep);
+        _sep = sep;
+
+        // Basic / compact view: the top options side by side, like the feedback window.
+        _cards = Row(v, 6);
+        for (int i = 0; i < MaxCards; i++)
+        {
+            _cardNodes.Add(MakeCard(_cards));
+        }
 
         _rows = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _rows.AddThemeConstantOverride("separation", (int)(2 * scale));
@@ -211,6 +518,7 @@ public sealed class Hud
         _footer.ClipText = true;
         _footer.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
+        v.MoveChild(_status, v.GetChildCount() - 1);
         _panel.GuiInput += OnGuiInput;
         _panel.Visible = visible;
         _panel.ResetSize();
@@ -244,7 +552,15 @@ public sealed class Hud
         miniSettingsBtn.Pressed += () => OpenSettings?.Invoke();
         _mini.Position = position;
         _mini.Visible = !visible;
+        _grip = MakeLabel(_layer, "◢", 16, new Color(Gold, 0.85f));
+        _grip.MouseFilter = Control.MouseFilterEnum.Stop;
+        _grip.MouseDefaultCursorShape = Control.CursorShape.Fdiagsize;
+        _grip.TooltipText = SpireAdvisor.Decisions.Labels.Chinese ? "拖动调整大小 · 双击恢复" : SpireAdvisor.Decisions.Labels.Ko("Drag to resize · double-click to reset", "끌어서 크기 조절 · 두 번 누르면 원래 크기");
+        _grip.GuiInput += OnGripInput;
+        _panel.ItemRectChanged += PlaceGrip;
         SetKeysHint("F7", "F8", "F11");
+        ApplyMode();
+        PlaceGrip();
     }
 
     public Vector2 Position => _panel.Position;
@@ -252,7 +568,7 @@ public sealed class Hud
     public void SetKeysHint(string detail, string toggle, string settings = "F11")
     {
         bool zh = SpireAdvisor.Decisions.Labels.Chinese;
-        _detailBtn.Text = zh ? $"详情({detail})" : SpireAdvisor.Decisions.Labels.Ko($"Details({detail})", $"상세({detail})");
+        _detailKeyHint = detail;
         _hideBtn.Text = zh ? $"隐藏({toggle})" : SpireAdvisor.Decisions.Labels.Ko($"Hide({toggle})", $"숨기기({toggle})");
         string fb = zh ? "反馈" : SpireAdvisor.Decisions.Labels.Ko("Feedback", "피드백");
         _feedbackBtn.Text = fb;
@@ -312,7 +628,9 @@ public sealed class Hud
         if (!visible)
         {
             _dragging = false;
+            _resizing = false;
         }
+        PlaceGrip();
     }
 
     private void ResetSize()
@@ -323,14 +641,14 @@ public sealed class Hud
         {
             return;
         }
-        Vector2 sz = _panel.Size;
+        Vector2 sz = _panel.Size * Zoom;
         Vector2 p = _panel.Position;
         p.X = Math.Clamp(p.X, 0, Math.Max(0, vp.X - sz.X));
         p.Y = Math.Clamp(p.Y, 0, Math.Max(0, vp.Y - sz.Y));
         _panel.Position = p;
     }
 
-    public void ToggleDetail() => Detailed = !Detailed;
+    public void ToggleDetail() => SetMode(Mode + 1);
 
     private HBoxContainer Row(Control parent, int sep)
     {
@@ -340,7 +658,7 @@ public sealed class Hud
         return h;
     }
 
-    private Label MakeLabel(Control parent, string text, int size, Color color, bool bold = false)
+    private Label MakeLabel(Node parent, string text, int size, Color color, bool bold = false)
     {
         Label l = new Label { Text = text, MouseFilter = Control.MouseFilterEnum.Ignore, VerticalAlignment = VerticalAlignment.Center };
         Font? font = bold ? BoldFont ?? BodyFont : BodyFont;
@@ -460,7 +778,7 @@ public sealed class Hud
         {
             Vector2 vp = _panel.GetViewportRect().Size;
             Vector2 p = mm.GlobalPosition - _dragOffset;
-            p.X = Math.Clamp(p.X, 0, Math.Max(0, vp.X - _panel.Size.X));
+            p.X = Math.Clamp(p.X, 0, Math.Max(0, vp.X - _panel.Size.X * Zoom));
             p.Y = Math.Clamp(p.Y, 0, Math.Max(0, vp.Y - 40));
             _panel.Position = p;
             _panel.AcceptEvent();
@@ -565,8 +883,10 @@ public sealed class Hud
         }
         _extraHeader.Visible = false;
         _ = extraTitle;
-        _footer.Visible = Detailed && footer.Length > 0;
+        _thinking = rows.Count > 0 && rows[0].Pending;
+        _footer.Visible = (Detailed || _thinking) && footer.Length > 0;
         _footer.Text = footer;
+        FillCards(rows);
         ResetSize();
     }
 
@@ -595,6 +915,7 @@ public sealed class Hud
         }
         _extraHeader.Visible = false;
         _footer.Visible = false;
+        FillCards(Array.Empty<HudRow>());
         ResetSize();
     }
 }

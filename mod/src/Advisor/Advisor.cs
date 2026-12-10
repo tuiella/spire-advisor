@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json.Nodes;
 using Godot;
+using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 using SpireAdvisor.Decisions;
@@ -32,7 +33,7 @@ public sealed class AdvisorLoop : IDisposable
     private readonly SettingsPanel _settings;
     private readonly Highlighter _marks;
     private readonly AutoPlay _autoPlay;
-    private Key _highlightKey, _toggleKey, _detailKey, _assistKey, _autoplayKey, _settingsKey, _combatOnlyKey, _nonCombatKey, _customKey;
+    private (Key A, Key B) _highlightKey, _toggleKey, _detailKey, _assistKey, _autoplayKey, _settingsKey, _combatOnlyKey, _nonCombatKey, _customKey;
     private bool _customDown;
     private bool _aiActed;
     private int _askedAct, _askedFloor;
@@ -99,15 +100,95 @@ public sealed class AdvisorLoop : IDisposable
 
     private void ReloadKeys()
     {
-        _highlightKey = ParseKeyOrDefault(_cfg.HighlightKey, Key.F6);
-        _detailKey = ParseKeyOrDefault(_cfg.DetailKey, Key.F7);
-        _toggleKey = ParseKeyOrDefault(_cfg.ToggleKey, Key.F8);
-        _assistKey = ParseKeyOrDefault(_cfg.AssistKey, Key.F2);
-        _autoplayKey = ParseKeyOrDefault(_cfg.AutoplayKey, Key.F3);
-        _settingsKey = ParseKeyOrDefault(_cfg.SettingsKey, Key.F11);
-        _combatOnlyKey = ParseKeyOrDefault(_cfg.AutoplayCombatOnlyKey, Key.F4);
-        _nonCombatKey = ParseKeyOrDefault(_cfg.AutoplayNonCombatKey, Key.F5);
-        _customKey = ParseKeyOrDefault(_cfg.AutoplayCustomKey, Key.None);
+        _highlightKey = ParseKeys(_cfg.HighlightKey, Key.None);
+        _detailKey = ParseKeys(_cfg.DetailKey, Key.None);
+        _toggleKey = ParseKeys(_cfg.ToggleKey, Key.None);
+        _assistKey = ParseKeys(_cfg.AssistKey, Key.None);
+        _autoplayKey = ParseKeys(_cfg.AutoplayKey, Key.None);
+        _settingsKey = ParseKeys(_cfg.SettingsKey, Key.F11);
+        _combatOnlyKey = ParseKeys(_cfg.AutoplayCombatOnlyKey, Key.None);
+        _nonCombatKey = ParseKeys(_cfg.AutoplayNonCombatKey, Key.None);
+        _customKey = ParseKeys(_cfg.AutoplayCustomKey, Key.None);
+        _extraKeys = new[]
+        {
+            ParseKeys(_cfg.AutoplayOffKey, Key.None),
+            ParseKeys(_cfg.FeedbackKey, Key.None),
+            ParseKeys(_cfg.SwingToggleKey, Key.None),
+            ParseKeys(_cfg.SwingDifferKey, Key.None),
+            ParseKeys(_cfg.ChoiceLogKey, Key.None),
+            ParseKeys(_cfg.FeedbackPrevKey, Key.None),
+            ParseKeys(_cfg.FeedbackNextKey, Key.None),
+            ParseKeys(_cfg.MapRouteKey, Key.None),
+        };
+    }
+    private (Key A, Key B)[] _extraKeys = Array.Empty<(Key A, Key B)>();
+    private readonly bool[] _extraDown = new bool[8];
+
+    private static bool KeyDown((Key A, Key B) k) =>
+        (k.A != Key.None && Input.IsKeyPressed(k.A)) || (k.B != Key.None && Input.IsKeyPressed(k.B));
+
+    /// <summary>"F10 / W" -> (F10, W). An empty first slot falls back to <paramref name="fallback"/>.</summary>
+    private static (Key A, Key B) ParseKeys(string? text, Key fallback)
+    {
+        Key a = Key.None, b = Key.None;
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            string[] parts = text.Split('/');
+            a = ParseKeyOrDefault(parts[0].Trim(), Key.None);
+            if (parts.Length > 1)
+            {
+                b = ParseKeyOrDefault(parts[1].Trim(), Key.None);
+            }
+        }
+        if (a == Key.None && b != Key.None)
+        {
+            a = b;
+            b = Key.None;
+        }
+        if (a == Key.None)
+        {
+            a = fallback;
+        }
+        return (a, b);
+    }
+
+    private void RunExtraKey(int i)
+    {
+        switch (i)
+        {
+            case 0:
+                if (_autoPlay.Enabled)
+                {
+                    ToggleAutoPlayScope(_autoPlay.Scope);
+                }
+                break;
+            case 1:
+                _feedback.Toggle();
+                break;
+            case 2:
+                _cfg.WinratePopupEnabled = !_cfg.WinratePopupEnabled;
+                break;
+            case 3:
+                _cfg.WinratePopupOnlyWhenDiffer = !_cfg.WinratePopupOnlyWhenDiffer;
+                break;
+            case 4:
+                _cfg.ChoiceLogEnabled = !_cfg.ChoiceLogEnabled;
+                break;
+            case 5:
+                _feedback.StepHistory(-1);
+                break;
+            case 6:
+                _feedback.StepHistory(1);
+                break;
+            case 7:
+                _cfg.MapRouteEnabled = !_cfg.MapRouteEnabled;
+                break;
+        }
+        if ((i >= 2 && i <= 4) || i == 7)
+        {
+            _cfg.Save(_configPath);
+            _settings.RefreshFromConfig();
+        }
     }
     private bool _combatOnlyDown, _nonCombatDown;
     private bool _lastWaitingForPlayer;
@@ -203,6 +284,7 @@ public sealed class AdvisorLoop : IDisposable
         _topBarWinRate = new TopBarWinRate(cfg.ShowTopbarWinrate);
         _winPopup = new WinRatePopup(root, cfg.HudScale);
         _feedback = new FeedbackPanel(root, cfg.HudScale);
+        _feedback.MaxHistoryProvider = () => _cfg.FeedbackHistoryMax;
         _topBarWinRate.Clicked = () => _feedback.Toggle();
         ChoiceLog.Prune(14);
         _marks = new Highlighter(root, cfg.HudScale) { Enabled = cfg.HighlightEnabled };
@@ -280,9 +362,25 @@ public sealed class AdvisorLoop : IDisposable
         SyncSettingsModelState();
         _hud.OpenSettings = () => _settings.Toggle();
         _hud.FeedbackRequested = () => _feedback.Toggle();
+        _hud.SetMode(cfg.HudMode);
+        _hud.SetZoom(cfg.HudZoom);
+        _hud.Zoomed = z =>
+        {
+            _cfg.HudZoom = z;
+            _cfg.Save(_configPath);
+        };
+        _hud.ModeRequested = mode =>
+        {
+            _hud.SetMode(mode);
+            _cfg.HudMode = _hud.Mode;
+            _cfg.Save(_configPath);
+            Render();
+        };
         _hud.DetailRequested = () =>
         {
             _hud.ToggleDetail();
+            _cfg.HudMode = _hud.Mode;
+            _cfg.Save(_configPath);
             Render();
         };
         _hud.HideRequested = () =>
@@ -366,6 +464,7 @@ public sealed class AdvisorLoop : IDisposable
             else
             {
                 RefreshMarks(now);
+                UpdateMapFocus(now);
                 _marks.Update((now - _lastFrameMs) / 1000.0);
             }
             _lastFrameMs = now;
@@ -885,15 +984,15 @@ public sealed class AdvisorLoop : IDisposable
 
     private void Keys()
     {
-        bool h = Input.IsKeyPressed(_highlightKey);
-        bool d = Input.IsKeyPressed(_detailKey);
-        bool t = Input.IsKeyPressed(_toggleKey);
-        bool a = Input.IsKeyPressed(_assistKey);
-        bool ap = Input.IsKeyPressed(_autoplayKey);
-        bool st = Input.IsKeyPressed(_settingsKey);
-        bool co = Input.IsKeyPressed(_combatOnlyKey);
-        bool nc = Input.IsKeyPressed(_nonCombatKey);
-        bool cu = _customKey != Key.None && Input.IsKeyPressed(_customKey);
+        bool h = KeyDown(_highlightKey);
+        bool d = KeyDown(_detailKey);
+        bool t = KeyDown(_toggleKey);
+        bool a = KeyDown(_assistKey);
+        bool ap = KeyDown(_autoplayKey);
+        bool st = KeyDown(_settingsKey);
+        bool co = KeyDown(_combatOnlyKey);
+        bool nc = KeyDown(_nonCombatKey);
+        bool cu = KeyDown(_customKey);
 
         // While a hotkey is being re-bound in Settings, key presses must not trigger any action.
         if (!_settings.SuppressHotkeys)
@@ -915,6 +1014,8 @@ public sealed class AdvisorLoop : IDisposable
             if (d && !_detailDown)
             {
                 _hud.ToggleDetail();
+                _cfg.HudMode = _hud.Mode;
+                _cfg.Save(_configPath);
                 Render();
             }
             if (a && !_assistDown && _cfg.AssistClickEnabled)
@@ -941,6 +1042,17 @@ public sealed class AdvisorLoop : IDisposable
             {
                 _settings.Toggle();
             }
+            for (int i = 0; i < _extraKeys.Length && i < _extraDown.Length; i++)
+            {
+                if (KeyDown(_extraKeys[i]) && !_extraDown[i])
+                {
+                    RunExtraKey(i);
+                }
+            }
+        }
+        for (int i = 0; i < _extraKeys.Length && i < _extraDown.Length; i++)
+        {
+            _extraDown[i] = KeyDown(_extraKeys[i]);
         }
 
         _highlightDown = h;
@@ -1201,6 +1313,57 @@ public sealed class AdvisorLoop : IDisposable
     }
 
     /// <summary>Picture for a feedback card: card art or relic icon when the option is one, else null.</summary>
+    private static readonly Dictionary<string, Texture2D?> IconCache = new Dictionary<string, Texture2D?>(StringComparer.Ordinal);
+
+    private static Texture2D? LoadIcon(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return null;
+        }
+        if (IconCache.TryGetValue(path, out Texture2D? cached) && (cached == null || GodotObject.IsInstanceValid(cached)))
+        {
+            return cached;
+        }
+        Texture2D? tex = null;
+        try
+        {
+            tex = ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : null;
+        }
+        catch
+        {
+            tex = null;
+        }
+        IconCache[path] = tex;
+        return tex;
+    }
+
+    /// <summary>The room-type icon the map itself draws for this node (taken from the open map screen).</summary>
+    private static Texture2D? MapPointIcon(MegaCrit.Sts2.Core.Map.MapPoint mp)
+    {
+        MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen? map = MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen.Instance;
+        if (map == null || !GodotObject.IsInstanceValid(map))
+        {
+            return null;
+        }
+        foreach (MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapPoint n in SpireAdvisor.Game.Assist.FindAll<MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapPoint>(map))
+        {
+            if (!GodotObject.IsInstanceValid(n) || n.Point != mp)
+            {
+                continue;
+            }
+            TextureRect? rect = n switch
+            {
+                MegaCrit.Sts2.Core.Nodes.Screens.Map.NNormalMapPoint nn => nn._icon,
+                MegaCrit.Sts2.Core.Nodes.Screens.Map.NAncientMapPoint an => an._icon,
+                MegaCrit.Sts2.Core.Nodes.Screens.Map.NBossMapPoint bn => bn._placeholderImage,
+                _ => null,
+            };
+            return rect != null && GodotObject.IsInstanceValid(rect) ? rect.Texture : null;
+        }
+        return null;
+    }
+
     private static Texture2D? OptionImage(List<LegalAction>? d, int row)
     {
         try
@@ -1219,7 +1382,35 @@ public sealed class AdvisorLoop : IDisposable
                 case RefKind.Bundle:
                     return src.Object is IReadOnlyList<CardModel> cards && cards.Count > 0 ? cards[0].Portrait : null;
                 case RefKind.Reward:
-                    return src.Object is MegaCrit.Sts2.Core.Rewards.RelicReward rr && rr.Relic != null ? rr.Relic.Icon : null;
+                    if (src.Object is MegaCrit.Sts2.Core.Rewards.PotionReward pr && pr.Potion != null)
+                    {
+                        return pr.Potion.Image;
+                    }
+                    if (src.Object is MegaCrit.Sts2.Core.Rewards.RelicReward rr && rr.Relic != null)
+                    {
+                        return rr.Relic.Icon;
+                    }
+                    // Gold, card reward, card removal / upgrade: the icon the rewards screen itself shows.
+                    return src.Object is MegaCrit.Sts2.Core.Rewards.Reward rw ? LoadIcon(rw.IconPath) : null;
+                case RefKind.RestOption:
+                    return src.RestOption.Icon;
+                case RefKind.EventOption:
+                    return src.EventOption.Relic?.Icon;
+                case RefKind.ShopEntry:
+                    return src.Object switch
+                    {
+                        MegaCrit.Sts2.Core.Entities.Merchant.MerchantCardEntry ce when ce.CreationResult != null => ce.CreationResult.Card.Portrait,
+                        MegaCrit.Sts2.Core.Entities.Merchant.MerchantRelicEntry re when re.Model != null => re.Model.Icon,
+                        MegaCrit.Sts2.Core.Entities.Merchant.MerchantPotionEntry pe when pe.Model != null => pe.Model.Image,
+                        _ => null,
+                    };
+                case RefKind.MapPoint:
+                    return MapPointIcon(src.MapPoint);
+                case RefKind.PotionSlot:
+                {
+                    IReadOnlyList<PotionModel?> slots = src.PotionOwner.PotionSlots;
+                    return src.Index >= 0 && src.Index < slots.Count ? slots[src.Index]?.Image : null;
+                }
             }
         }
         catch
@@ -1434,6 +1625,199 @@ public sealed class AdvisorLoop : IDisposable
         File.AppendAllText(Path.Combine(Log.Dir, "decisions-" + DateTime.Now.ToString("yyyyMMdd") + ".jsonl"), line.ToJsonString() + "\n");
     }
 
+    // ---- Map focus: keep only the recommended next node / the recommended route to the boss bright ----
+    private readonly MapFocus _mapFocus = new MapFocus();
+    private readonly List<MapPoint> _route = new List<MapPoint>();
+    private List<MapPoint> _routeChildren = new List<MapPoint>();
+    private long _routeSerial = 1_000_000_000;
+    private long _routePending;
+    private long _focusSig = -1;
+    private double _routeSentMs;
+    private bool _routeDone;
+    private bool _routeDirty;
+
+    private static List<MapPoint> NextMapPoints(ActMap map, MapPoint from)
+    {
+        List<MapPoint> next = new List<MapPoint>();
+        if (map.SecondBossMapPoint != null && ReferenceEquals(from, map.SecondBossMapPoint))
+        {
+            return next;
+        }
+        if (ReferenceEquals(from, map.BossMapPoint))
+        {
+            if (map.SecondBossMapPoint != null)
+            {
+                next.Add(map.SecondBossMapPoint);
+            }
+            return next;
+        }
+        if (from.coord.row >= map.GetRowCount() - 1)
+        {
+            next.Add(map.BossMapPoint);
+            return next;
+        }
+        foreach (MapPoint c in from.Children)
+        {
+            next.Add(c);
+        }
+        next.Sort(static (a, b) => a.coord.row != b.coord.row ? a.coord.row.CompareTo(b.coord.row) : a.coord.col.CompareTo(b.coord.col));
+        return next;
+    }
+
+    private void UpdateMapFocus(double now)
+    {
+        try
+        {
+            Decision? d = AskDecision;
+            bool wanted = _cfg.MapOnlyRecommended || _cfg.MapRouteEnabled;
+            MapPoint? top = null;
+            if (wanted && d != null && d.Kind == DecisionKind.Map && d.Context is MapContext && _shownSerial == _serial
+                && _reply?["actions"] is JsonArray acts && acts.Count > 0 && acts[0]?["row"] is JsonValue rv
+                && rv.TryGetValue(out int row) && row >= 0 && row < d.Actions.Count)
+            {
+                top = d.Actions[row].Source.MapPoint;
+            }
+            if (top == null || d == null || d.Context is not MapContext mc)
+            {
+                _focusSig = -1;
+                _routePending = 0;
+                _mapFocus.Set(null);
+                _mapFocus.Update(now);
+                return;
+            }
+            long sig = _serial * 4 + (_cfg.MapOnlyRecommended ? 1 : 0) + (_cfg.MapRouteEnabled ? 2 : 0);
+            if (sig != _focusSig)
+            {
+                _focusSig = sig;
+                _route.Clear();
+                _route.Add(top);
+                _routePending = 0;
+                _routeDone = !_cfg.MapRouteEnabled;
+                _routeDirty = true;
+            }
+            if (!_routeDone)
+            {
+                AdvanceRoute(now, d, mc.Map);
+            }
+            if (_routeDirty)
+            {
+                _routeDirty = false;
+                HashSet<MapPoint> dim = new HashSet<MapPoint>();
+                foreach (MapPoint t in mc.Travelable)
+                {
+                    if (!ReferenceEquals(t, _route[0]))
+                    {
+                        dim.Add(t);
+                    }
+                }
+                if (_cfg.MapRouteEnabled && _route.Count > 1)
+                {
+                    int firstRow = _route[0].coord.row;
+                    int lastRow = _route[_route.Count - 1].coord.row;
+                    HashSet<MapPoint> keep = new HashSet<MapPoint>(_route);
+                    foreach (MapPoint p in mc.Map.GetAllMapPoints())
+                    {
+                        if (p.coord.row > firstRow && p.coord.row <= lastRow && !keep.Contains(p))
+                        {
+                            dim.Add(p);
+                        }
+                    }
+                }
+                _mapFocus.Set(dim);
+            }
+            _mapFocus.Update(now);
+        }
+        catch (Exception e)
+        {
+            Log.Warn("map focus skipped: " + e.Message);
+            _routeDone = true;
+            _routePending = 0;
+            _mapFocus.Set(null);
+        }
+    }
+
+    private void AdvanceRoute(double now, Decision live, ActMap map)
+    {
+        if (_routePending != 0)
+        {
+            if (now - _routeSentMs < 3000)
+            {
+                return;
+            }
+            _routePending = 0;
+        }
+        for (int guard = 0; guard < 64; guard++)
+        {
+            List<MapPoint> next = NextMapPoints(map, _route[_route.Count - 1]);
+            if (next.Count == 0)
+            {
+                _routeDone = true;
+                _routeDirty = true;
+                Log.Info("map route: " + _route.Count + " nodes to the boss");
+                return;
+            }
+            if (next.Count == 1)
+            {
+                _route.Add(next[0]);
+                _routeDirty = true;
+                continue;
+            }
+            // Ask the model, without touching its game state (peek), what it would pick standing on that node.
+            // The run state in the frame (deck, HP, gold, floor) is today's, so later rows are only a rough guide.
+            if (!_client.Connected || _reply == null || _shownSerial != _serial)
+            {
+                return;
+            }
+            MapContext ctx = new MapContext { Map = map, SimVisited = new List<MapCoord>() };
+            foreach (MapPoint r in _route)
+            {
+                ctx.SimVisited.Add(r.coord);
+            }
+            ctx.Travelable.AddRange(next);
+            Decision fd = new Decision();
+            fd.Reset(DecisionKind.Map, null, actingSeat: 0, context: ctx);
+            fd.Episode = live.Episode;
+            foreach (MapPoint c in next)
+            {
+                fd.Add(Verb.Travel, 0, GameRef.OfMapPoint(c));
+            }
+            int episode = _scanner.Episode;
+            byte[] frame = _frames.Encode(fd, episode, _step + 1, 0);
+            Request req = new Request { Serial = ++_routeSerial, Frame = frame };
+            req.Header["op"] = "infer";
+            req.Header["id"] = req.Serial;
+            req.Header["game"] = _session + "-" + episode;
+            req.Header["prev_action"] = -1;
+            req.Header["peek"] = true;
+            _routeChildren = next;
+            _routePending = req.Serial;
+            _routeSentMs = now;
+            _client.Post(req);
+            return;
+        }
+        _routeDone = true;
+    }
+
+    private void OnRouteReply(JsonObject reply)
+    {
+        _routePending = 0;
+        if (_routeDone || _route.Count == 0)
+        {
+            return;
+        }
+        if (reply["ok"]?.GetValue<bool>() == true && reply["actions"] is JsonArray acts && acts.Count > 0
+            && acts[0]?["row"] is JsonValue rv && rv.TryGetValue(out int row) && row >= 0 && row < _routeChildren.Count)
+        {
+            _route.Add(_routeChildren[row]);
+            _routeDirty = true;
+        }
+        else
+        {
+            _routeDone = true;
+            Log.Info("map route stopped: " + ((string?)reply["error"] ?? "no usable reply"));
+        }
+    }
+
     private void PollReply()
     {
         JsonObject? reply = _client.TakeReply(out long serial);
@@ -1493,6 +1877,11 @@ public sealed class AdvisorLoop : IDisposable
                 UpdateMismatchWarning();
                 return;
             }
+        }
+        if (_routePending != 0 && serial == _routePending)
+        {
+            OnRouteReply(reply);
+            return;
         }
         if (serial != _serial)
         {
@@ -1720,7 +2109,7 @@ public sealed class AdvisorLoop : IDisposable
             List<HudRow> pending = new List<HudRow>();
             for (int i = 0; i < Math.Min(_shownLabels.Count, _cfg.TopN); i++)
             {
-                pending.Add(new HudRow { Text = _shownLabels[i], Prob = 0, DeltaLogit = 0, Pending = true });
+                pending.Add(new HudRow { Text = _shownLabels[i], Prob = 0, DeltaLogit = 0, Pending = true, Image = OptionImage(_shownActions, i) });
             }
             string waitFooter = _modelSwitching
                 ? (Labels.Chinese ? "切换模型中…" : Labels.Ko("switching model…", "모델 전환 중…"))
@@ -1786,7 +2175,7 @@ public sealed class AdvisorLoop : IDisposable
                 merged[k] = (r0, merged[k].count + 1, merged[k].first, merged[k].firstOrder);
                 continue;
             }
-            merged.Add((new HudRow { Text = text, Prob = prob, DeltaLogit = delta, Banned = banned }, 1, row, i));
+            merged.Add((new HudRow { Text = text, Prob = prob, DeltaLogit = delta, Banned = banned, Image = OptionImage(_shownActions, row) }, 1, row, i));
         }
         merged.Sort((x, y) =>
             x.row.Banned != y.row.Banned ? x.row.Banned.CompareTo(y.row.Banned) :

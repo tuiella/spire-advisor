@@ -45,6 +45,11 @@ public sealed partial class ObsEncoder
         List<MapPoint?>? votes = _d?.Context is MapContext mc && mc.SeatVotes.Count > 0 ? mc.SeatVotes : null;
         IReadOnlyList<MapCoord> visited = run.VisitedMapCoords;
         MapCoord? cur = run.CurrentMapCoord;
+        List<MapCoord>? sim = _d?.Context is MapContext smc && smc.SimVisited != null && smc.SimVisited.Count > 0 ? smc.SimVisited : null;
+        if (sim != null)
+        {
+            cur = sim[sim.Count - 1];
+        }
         IReadOnlyList<IReadOnlyList<MapPointHistoryEntry>> history = run.MapPointHistory;
         int act = run.CurrentActIndex;
         for (int i = 0; i < _nodes.Count; i++)
@@ -57,7 +62,7 @@ public sealed partial class ObsEncoder
             row[MapNodeC.Col] = p.coord.col;
             row[MapNodeC.PointType] = Enum(Ev.MapPointType, (int)p.PointType);
             bool isCur = cur.HasValue && cur.Value == p.coord;
-            bool wasVisited = Contains(visited, p.coord);
+            bool wasVisited = Contains(visited, p.coord) || (sim != null && sim.Contains(p.coord));
             row[MapNodeC.State] = isCur ? MapNodeState.Current : wasVisited ? MapNodeState.Visited : _reachable.Contains(p) ? MapNodeState.Reachable : MapNodeState.Normal;
             // a visited '?' shows the room it turned out to be: MapPointHistory[act][row].Rooms[0] (Nodes.Screens.Map/NNormalMapPoint.cs:327-335)
             if ((isCur || wasVisited) && p.PointType == MapPointType.Unknown && act < history.Count && p.coord.row >= 0 && p.coord.row < history[act].Count)

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -24,16 +25,24 @@ public sealed class Config
     [JsonPropertyName("top_n")] public int TopN { get; set; } = 8;
 
     // ---- Hotkeys (Godot Key enum names) ----
-    [JsonPropertyName("highlight_key")] public string HighlightKey { get; set; } = "F6";
+    [JsonPropertyName("highlight_key")] public string HighlightKey { get; set; } = "F6 / Shift";
     [JsonPropertyName("detail_key")] public string DetailKey { get; set; } = "F7";
     [JsonPropertyName("toggle_key")] public string ToggleKey { get; set; } = "F8";
-    [JsonPropertyName("assist_key")] public string AssistKey { get; set; } = "F2";
-    [JsonPropertyName("autoplay_key")] public string AutoplayKey { get; set; } = "F3";
+    [JsonPropertyName("assist_key")] public string AssistKey { get; set; } = "F9 / Ctrl";
+    [JsonPropertyName("autoplay_key")] public string AutoplayKey { get; set; } = "F10";
     // Scoped auto-play: AI plays only combats (F4) / AI plays everything except combats (F5).
-    [JsonPropertyName("autoplay_combat_only_key")] public string AutoplayCombatOnlyKey { get; set; } = "F4";
-    [JsonPropertyName("autoplay_non_combat_key")] public string AutoplayNonCombatKey { get; set; } = "F5";
+    [JsonPropertyName("autoplay_combat_only_key")] public string AutoplayCombatOnlyKey { get; set; } = "Q";
+    [JsonPropertyName("autoplay_non_combat_key")] public string AutoplayNonCombatKey { get; set; } = "";
     // Custom-scope auto-play (F3): AI plays only the categories ticked below.
     [JsonPropertyName("autoplay_custom_key")] public string AutoplayCustomKey { get; set; } = "";
+    // Optional hotkeys, unbound until the player assigns them in Settings.
+    [JsonPropertyName("autoplay_off_key")] public string AutoplayOffKey { get; set; } = "";
+    [JsonPropertyName("feedback_key")] public string FeedbackKey { get; set; } = "Tab";
+    [JsonPropertyName("swing_toggle_key")] public string SwingToggleKey { get; set; } = "";
+    [JsonPropertyName("swing_differ_key")] public string SwingDifferKey { get; set; } = "";
+    [JsonPropertyName("choice_log_key")] public string ChoiceLogKey { get; set; } = "";
+    [JsonPropertyName("feedback_prev_key")] public string FeedbackPrevKey { get; set; } = "";
+    [JsonPropertyName("feedback_next_key")] public string FeedbackNextKey { get; set; } = "";
     [JsonPropertyName("auto_scope_combat_normal")] public bool AutoCombatNormal { get; set; } = true;
     [JsonPropertyName("auto_scope_combat_elite")] public bool AutoCombatElite { get; set; } = false;
     [JsonPropertyName("auto_scope_combat_boss")] public bool AutoCombatBoss { get; set; } = false;
@@ -62,7 +71,11 @@ public sealed class Config
     [JsonPropertyName("feedback_in_relic")] public bool FeedbackRelic { get; set; } = false;
     [JsonPropertyName("feedback_in_other")] public bool FeedbackOther { get; set; } = false;
     // Show the swing number only after a decision where the player picked something other than the AI's top choice.
-    [JsonPropertyName("winrate_popup_only_if_differ")] public bool WinratePopupOnlyWhenDiffer { get; set; } = false;
+    [JsonPropertyName("winrate_popup_only_if_differ")] public bool WinratePopupOnlyWhenDiffer { get; set; } = true;
+    [JsonPropertyName("map_only_recommended")] public bool MapOnlyRecommended { get; set; } = false;
+    [JsonPropertyName("map_route_key")] public string MapRouteKey { get; set; } = "N";
+    [JsonPropertyName("map_route_enabled")] public bool MapRouteEnabled { get; set; } = false;
+    [JsonPropertyName("feedback_history_max")] public int FeedbackHistoryMax { get; set; } = 20;
     [JsonPropertyName("choice_log_enabled")] public bool ChoiceLogEnabled { get; set; } = true;
     [JsonPropertyName("settings_key")] public string SettingsKey { get; set; } = "F11";
 
@@ -94,6 +107,9 @@ public sealed class Config
     // ---- Diagnostics & HUD Appearance ----
     [JsonPropertyName("log_decisions")] public bool LogDecisions { get; set; } = false;
     [JsonPropertyName("dump_frames")] public bool DumpFrames { get; set; } = false;
+    // 0 = basic (up to four option cards in a row), 1 = detailed (metrics + full list), 2 = compact (small cards, no art)
+    [JsonPropertyName("hud_zoom")] public float HudZoom { get; set; } = 1.0f;
+    [JsonPropertyName("hud_mode")] public int HudMode { get; set; } = 0;
     [JsonPropertyName("hud_scale")] public float HudScale { get; set; } = 1.0f;
     [JsonPropertyName("hud_x")] public float HudX { get; set; } = -1;
     [JsonPropertyName("hud_y")] public float HudY { get; set; } = 132;
@@ -157,12 +173,95 @@ public sealed class Config
     {
         if (!File.Exists(path))
         {
-            Config c = new Config { KeyLayout = 2 };
+            Config c = new Config { KeyLayout = 8 };
             c.Save(path);
             return c;
         }
         Config loaded = JsonSerializer.Deserialize<Config>(File.ReadAllText(path)) ?? throw new InvalidDataException("empty config " + path);
         loaded.ClampTimings();
+        loaded.FeedbackHistoryMax = Math.Clamp(loaded.FeedbackHistoryMax, 1, 200);
+        if (loaded.KeyLayout < 4)
+        {
+            // One-time move to the letter-key layout: Q W E R T = off / full auto / auto combat / manual combat / custom,
+            // Tab = play one move, Space = highlights. Any other action that held one of these keys is unbound.
+            bool firstLetterLayout = loaded.KeyLayout < 3;
+            loaded.KeyLayout = 4;
+            string[] taken = { "F10", "Q", "Ctrl", "Shift" };
+            string Free(string k) => taken.Any(t => string.Equals(t, k, StringComparison.OrdinalIgnoreCase)) ? "" : k;
+            loaded.DetailKey = Free(loaded.DetailKey);
+            loaded.ToggleKey = Free(loaded.ToggleKey);
+            loaded.SettingsKey = Free(loaded.SettingsKey);
+            if (loaded.SettingsKey == "") loaded.SettingsKey = "F11";
+            loaded.FeedbackKey = Free(loaded.FeedbackKey);
+            loaded.SwingToggleKey = Free(loaded.SwingToggleKey);
+            loaded.SwingDifferKey = Free(loaded.SwingDifferKey);
+            loaded.ChoiceLogKey = Free(loaded.ChoiceLogKey);
+            loaded.FeedbackPrevKey = Free(loaded.FeedbackPrevKey);
+            loaded.FeedbackNextKey = Free(loaded.FeedbackNextKey);
+            loaded.MapRouteKey = Free(loaded.MapRouteKey);
+            // F10 = full auto (where the original mod had it), Q = auto combat, Ctrl = play one move, Shift = highlights.
+            // Manual-combat, custom and off have no key: pick them in Settings, or press a mode's key again to turn it off.
+            loaded.AutoplayOffKey = "";
+            loaded.AutoplayKey = "F10";
+            loaded.AutoplayCombatOnlyKey = "Q";
+            loaded.AutoplayNonCombatKey = "";
+            loaded.AutoplayCustomKey = "";
+            loaded.AssistKey = "Ctrl";
+            loaded.HighlightKey = "Shift";
+            if (firstLetterLayout)
+            {
+                loaded.WinratePopupOnlyWhenDiffer = true;
+            }
+            try { loaded.Save(path); } catch { }
+        }
+        if (loaded.KeyLayout < 6)
+        {
+            // Feedback window on Tab, settings panel back on F11; anything else holding either key is unbound.
+            loaded.KeyLayout = 6;
+            static string NotTab(string k) => string.Equals(k, "Tab", StringComparison.OrdinalIgnoreCase) || string.Equals(k, "F11", StringComparison.OrdinalIgnoreCase) ? "" : k;
+            loaded.HighlightKey = NotTab(loaded.HighlightKey);
+            loaded.DetailKey = NotTab(loaded.DetailKey);
+            loaded.ToggleKey = NotTab(loaded.ToggleKey);
+            loaded.AssistKey = NotTab(loaded.AssistKey);
+            loaded.AutoplayKey = NotTab(loaded.AutoplayKey);
+            loaded.AutoplayCombatOnlyKey = NotTab(loaded.AutoplayCombatOnlyKey);
+            loaded.AutoplayNonCombatKey = NotTab(loaded.AutoplayNonCombatKey);
+            loaded.AutoplayCustomKey = NotTab(loaded.AutoplayCustomKey);
+            loaded.AutoplayOffKey = NotTab(loaded.AutoplayOffKey);
+            loaded.MapRouteKey = NotTab(loaded.MapRouteKey);
+            loaded.SwingToggleKey = NotTab(loaded.SwingToggleKey);
+            loaded.SwingDifferKey = NotTab(loaded.SwingDifferKey);
+            loaded.ChoiceLogKey = NotTab(loaded.ChoiceLogKey);
+            loaded.FeedbackPrevKey = NotTab(loaded.FeedbackPrevKey);
+            loaded.FeedbackNextKey = NotTab(loaded.FeedbackNextKey);
+            loaded.FeedbackKey = "Tab";
+            loaded.SettingsKey = "F11";
+            try { loaded.Save(path); } catch { }
+        }
+        if (loaded.KeyLayout < 7)
+        {
+            // The original mod's keys stay usable as second keys: F6 highlights, F9 play one move
+            // (F7 / F8 / F10 / F11 are already the main keys of their actions).
+            loaded.KeyLayout = 7;
+            string all = string.Join(" / ", loaded.HighlightKey, loaded.DetailKey, loaded.ToggleKey, loaded.AssistKey, loaded.AutoplayKey,
+                loaded.AutoplayCombatOnlyKey, loaded.AutoplayNonCombatKey, loaded.AutoplayCustomKey, loaded.AutoplayOffKey, loaded.FeedbackKey,
+                loaded.SwingToggleKey, loaded.SwingDifferKey, loaded.ChoiceLogKey, loaded.FeedbackPrevKey, loaded.FeedbackNextKey,
+                loaded.MapRouteKey, loaded.SettingsKey);
+            bool Used(string k) => all.Split('/').Any(x => string.Equals(x.Trim(), k, StringComparison.OrdinalIgnoreCase));
+            string AddSecond(string value, string key) =>
+                string.IsNullOrWhiteSpace(value) ? key : value.Contains('/') || Used(key) ? value : value.Trim() + " / " + key;
+            loaded.HighlightKey = AddSecond(loaded.HighlightKey, "F6");
+            loaded.AssistKey = AddSecond(loaded.AssistKey, "F9");
+            try { loaded.Save(path); } catch { }
+        }
+        if (loaded.KeyLayout < 8)
+        {
+            // The function keys are the main keys; Shift / Ctrl are the second keys.
+            loaded.KeyLayout = 8;
+            if (string.Equals(loaded.HighlightKey, "Shift / F6", StringComparison.OrdinalIgnoreCase)) loaded.HighlightKey = "F6 / Shift";
+            if (string.Equals(loaded.AssistKey, "Ctrl / F9", StringComparison.OrdinalIgnoreCase)) loaded.AssistKey = "F9 / Ctrl";
+            try { loaded.Save(path); } catch { }
+        }
         if (loaded.KeyLayout < 2)
         {
             // One-time move of existing installs to the new default layout.

@@ -392,6 +392,10 @@ public sealed partial class ObsEncoder
         ActMap map = run.Map;
         g[Gl.MapRows] = MapRows(map);
         MapCoord? cur = run.CurrentMapCoord;
+        if (_d?.Context is MapContext simCtx && simCtx.SimVisited != null && simCtx.SimVisited.Count > 0)
+        {
+            cur = simCtx.SimVisited[simCtx.SimVisited.Count - 1];
+        }
         g[Gl.CurRow] = cur.HasValue ? cur.Value.row : -1;
         g[Gl.CurCol] = cur.HasValue ? cur.Value.col : -1;
         AbstractRoom? room = run.CurrentRoom;

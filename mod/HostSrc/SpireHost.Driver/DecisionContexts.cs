@@ -31,6 +31,12 @@ public sealed class MapContext
     public readonly List<MapPoint> Travelable = new List<MapPoint>(8);
 
     /// <summary>
+    /// Look-ahead only (never set by the live scanner): coords treated as already travelled on top of the run's own,
+    /// the last one being the simulated current node. Lets the advisor ask "from there, where next?".
+    /// </summary>
+    public List<MapCoord>? SimVisited;
+
+    /// <summary>
     /// MULTI-SEAT (phase H5): the map vote of every seat as the map shows it (NMapScreen.OnPlayerVoteChanged, :698-735;
     /// MapSelectionSynchronizer.GetVote): index = seat, null = that seat has not voted for the current location. Public
     /// to every player. Empty in a single-seat run (the vote resolves at once).

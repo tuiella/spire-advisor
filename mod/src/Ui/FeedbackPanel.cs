@@ -33,7 +33,8 @@ public sealed class FeedbackEntry
 /// </summary>
 public sealed class FeedbackPanel
 {
-    private const int MaxHistory = 20;
+    public Func<int>? MaxHistoryProvider;
+    private int MaxHistory => Math.Clamp(MaxHistoryProvider?.Invoke() ?? 20, 1, 200);
     private const int MaxCards = 8;
 
     private readonly CanvasLayer _layer;
@@ -131,7 +132,7 @@ public sealed class FeedbackPanel
     public void Add(FeedbackEntry entry)
     {
         _history.Add(entry);
-        if (_history.Count > MaxHistory)
+        while (_history.Count > MaxHistory)
         {
             _history.RemoveAt(0);
             _index = Math.Max(0, _index - 1);
@@ -162,6 +163,14 @@ public sealed class FeedbackPanel
         if (_layer.Visible && _index == _history.Count - 1)
         {
             Rebuild();
+        }
+    }
+
+    public void StepHistory(int delta)
+    {
+        if (_layer.Visible)
+        {
+            Step(delta);
         }
     }
 
