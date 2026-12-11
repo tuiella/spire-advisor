@@ -219,7 +219,7 @@ public sealed class SettingsPanel
     public Action? OpenChoiceFolder;
 
     /// <summary>True while a hotkey is being captured (and until the captured key is released).</summary>
-    public bool SuppressHotkeys => _captureIndex >= 0 || (_capturedKey != Key.None && Input.IsKeyPressed(_capturedKey));
+    public bool SuppressHotkeys => _captureIndex >= 0 || (_capturedKey != Key.None && InputKeys.IsDown(_capturedKey));
 
     // Readability palette for this panel: secondary text bright enough to read on the dark panel,
     // neutral (not gold) outlines for ordinary controls so gold stays reserved for modes and headings.
@@ -245,6 +245,10 @@ public sealed class SettingsPanel
         keys.Add(Key.Ctrl);
         keys.Add(Key.Shift);
         keys.Add(Key.Alt);
+        // Mouse: wheel click and the two side buttons (left/right stay with the game).
+        keys.Add(InputKeys.Mouse4);
+        keys.Add(InputKeys.Mouse5);
+        keys.Add(InputKeys.MouseMiddle);
         return keys.ToArray();
     }
 
@@ -320,6 +324,9 @@ public sealed class SettingsPanel
         "Space" => L3("空格", "Space", "스페이스"),
         "Pageup" => "PgUp",
         "Pagedown" => "PgDn",
+        "Mouse4" => L3("鼠标侧键1", "Mouse 4", "마우스 4"),
+        "Mouse5" => L3("鼠标侧键2", "Mouse 5", "마우스 5"),
+        "MouseMiddle" => L3("鼠标中键", "Wheel click", "휠 클릭"),
         _ => key.StartsWith("Key", StringComparison.Ordinal) && key.Length == 4 ? key.Substring(3) : key,
     };
 
@@ -467,7 +474,7 @@ public sealed class SettingsPanel
         {
             return;
         }
-        string name = key.ToString();
+        string name = InputKeys.Name(key);
         _keyMovedNote = "";
         // A key belongs to one action only: taking it here removes it from wherever it was.
         for (int i = 0; i < _keyBinds.Count; i++)
@@ -821,7 +828,7 @@ public sealed class SettingsPanel
 
         // ---- Hotkeys (click a button, then press the new key) ----
         body = pageKeys;
-        AddSectionHeader(body, L3("自动模式按键（点击后按下新按键）", "Auto-Mode Keys (click, then press a key)", "자동 모드 키 (버튼을 누른 뒤 새 키 입력)"));
+        AddSectionHeader(body, L3("自动模式按键（点击后按下新按键）", "Auto-Mode Keys (click, then press a key or mouse side button)", "자동 모드 키 (버튼을 누른 뒤 새 키나 마우스 옆버튼·휠 클릭 입력)"));
         GridContainer keyGrid = new GridContainer
         {
             Columns = 2,
@@ -1556,7 +1563,7 @@ public sealed class SettingsPanel
                 }
                 else foreach (Key k in CaptureCandidates)
                 {
-                    if (Input.IsKeyPressed(k))
+                    if (InputKeys.IsDown(k))
                     {
                         ApplyCapturedKey(k);
                         break;
@@ -1564,7 +1571,7 @@ public sealed class SettingsPanel
                 }
             }
         }
-        if (_capturedKey != Key.None && !Input.IsKeyPressed(_capturedKey))
+        if (_capturedKey != Key.None && !InputKeys.IsDown(_capturedKey))
         {
             _capturedKey = Key.None;
         }

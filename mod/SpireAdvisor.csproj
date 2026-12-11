@@ -21,8 +21,10 @@
          compiles against refs111/. DualImpl=true names the output SpireAdvisor.Impl so loader/ can pick one at runtime. -->
     <Sts2Target Condition="'$(Sts2Target)' == ''">114</Sts2Target>
     <DefineConstants Condition="'$(Sts2Target)' == '111'">$(DefineConstants);STS2_V111</DefineConstants>
+    <DefineConstants Condition="'$(Sts2Target)' == '115'">$(DefineConstants);STS2_V115</DefineConstants>
     <AssemblyName Condition="'$(DualImpl)' == 'true'">SpireAdvisor.Impl</AssemblyName>
     <Sts2RefsDir Condition="'$(Sts2RefsDir)' == '' And '$(Sts2Target)' == '111'">refs111</Sts2RefsDir>
+    <Sts2RefsDir Condition="'$(Sts2RefsDir)' == '' And '$(Sts2Target)' == '115'">refs115</Sts2RefsDir>
     <Sts2RefsDir Condition="'$(Sts2RefsDir)' == ''">refs</Sts2RefsDir>
   </PropertyGroup>
   <ItemGroup>
@@ -30,6 +32,7 @@
     <Compile Include="Shim/**/*.cs" />
     <Compile Include="src/**/*.cs" />
     <Compile Include="Compat111/**/*.cs" Condition="'$(Sts2Target)' == '111'" />
+    <Compile Include="Compat115/**/*.cs" Condition="'$(Sts2Target)' == '115'" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="sts2"><HintPath>$(Sts2RefsDir)/sts2.publicized.dll</HintPath><Private>false</Private></Reference>

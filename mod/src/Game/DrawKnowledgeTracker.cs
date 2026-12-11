@@ -122,7 +122,11 @@ public static class DrawKnowledgeTracker
         _harmony = h;
 
         Patch(h, typeof(CardPile), nameof(CardPile.RandomizeOrderInternal),
+#if STS2_V111
+            new[] { typeof(Player), typeof(Rng), typeof(CombatState) },
+#else
             new[] { typeof(Player), typeof(Rng), typeof(ICombatState) },
+#endif
             prefix: null, postfix: nameof(RandomizeOrderPostfix));
 
         Patch(h, typeof(Hook), nameof(Hook.ModifyShuffleOrder),
@@ -146,7 +150,12 @@ public static class DrawKnowledgeTracker
             prefix: nameof(ClearOpPrefix), postfix: nameof(ClearOpPostfix));
 
         Patch(h, typeof(CardPileCmd), nameof(CardPileCmd.AutoPlayFromDrawPile),
+#if STS2_V111
+            // v0.111.1 has only the overload without the card-modification callback.
+            new[] { typeof(PlayerChoiceContext), typeof(Player), typeof(int), typeof(CardPilePosition), typeof(bool) },
+#else
             new[] { typeof(PlayerChoiceContext), typeof(Player), typeof(int), typeof(CardPilePosition), typeof(bool), typeof(Action<CardModel>) },
+#endif
             prefix: nameof(AutoPlayFromDrawPilePrefix), postfix: nameof(AutoPlayFromDrawPilePostfix));
 
         Patch(h, typeof(CardCmd), nameof(CardCmd.AutoPlay),

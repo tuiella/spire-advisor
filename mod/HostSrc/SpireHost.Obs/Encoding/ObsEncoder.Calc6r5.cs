@@ -172,7 +172,11 @@ public sealed partial class ObsEncoder
             PowerModel pw = pPws[i];
             if (pw is YahPower yah && yah.Amount > 0)
             {
+#if STS2_V115
+                bool trig = false;   // v0.115.0: Yah is no longer limited to once per turn
+#else
                 bool trig = yah.GetInternalData<YahPower.Data>()?.triggeredThisTurn ?? false;
+#endif
                 if (!trig)
                 {
                     ctx.YahArmed = true;

@@ -133,7 +133,7 @@ public sealed class AdvisorLoop : IDisposable
     private readonly bool[] _extraDown = new bool[8];
 
     private static bool KeyDown((Key A, Key B) k) =>
-        (k.A != Key.None && Input.IsKeyPressed(k.A)) || (k.B != Key.None && Input.IsKeyPressed(k.B));
+        InputKeys.IsDown(k.A) || InputKeys.IsDown(k.B);
 
     /// <summary>"F10 / W" -> (F10, W). An empty first slot falls back to <paramref name="fallback"/>.</summary>
     private static (Key A, Key B) ParseKeys(string? text, Key fallback)
@@ -459,7 +459,7 @@ public sealed class AdvisorLoop : IDisposable
     }
 
     private static Key ParseKeyOrDefault(string? name, Key fallback) =>
-        !string.IsNullOrWhiteSpace(name) && Enum.TryParse(name, true, out Key k) ? k : fallback;
+        InputKeys.Parse(name, fallback);
 
     /// <summary>Applies one recommended action through the game's UI entry points.</summary>
     public Action<Decision, int>? Assist;

@@ -9,7 +9,7 @@ namespace SpireAdvisor.Loader;
 
 /// <summary>
 /// Entry point of the dual-version package. ModManager loads only <c>SpireAdvisor.dll</c> from the mod folder and calls
-/// <see cref="Init"/>; this picks <c>impl/v111</c> or <c>impl/v114</c> by looking at what the running game contains,
+/// <see cref="Init"/>; this picks <c>impl/v111</c>, <c>impl/v114</c> or <c>impl/v115</c> by looking at what the running game contains,
 /// loads that assembly next to the game's own and hands over to its <c>SpireAdvisor.Entry.Init</c>.
 /// </summary>
 [ModInitializer("Init")]
@@ -25,7 +25,9 @@ public static class Loader
             // The beta branch (v0.114) is told apart by content the stable branch (v0.111.1) does not have.
             Assembly game = typeof(ModInitializerAttribute).Assembly;
             bool beta = game.GetType("MegaCrit.Sts2.Core.Nodes.Screens.Dread.NDreadScreen", throwOnError: false) != null;
-            variant = beta ? "v114" : "v111";
+            // v0.115.0 added a preview-timing argument to the damage pipeline; v0.114.0 does not have the type.
+            bool v115 = game.GetType("MegaCrit.Sts2.Core.Entities.Creatures.DamagePreviewTiming", throwOnError: false) != null;
+            variant = v115 ? "v115" : beta ? "v114" : "v111";
             string path = Path.Combine(modDir, "impl", variant, "SpireAdvisor.Impl.dll");
             if (!File.Exists(path))
             {
@@ -36,7 +38,7 @@ public static class Loader
             Assembly impl = ctx.LoadFromAssemblyPath(path);
             Type entry = impl.GetType("SpireAdvisor.Entry", throwOnError: true)!;
             entry.GetField("ModDirOverride", BindingFlags.Public | BindingFlags.Static)!.SetValue(null, modDir);
-            GD.Print($"[SpireAdvisor] loader: game build {(beta ? "beta (v0.114+)" : "stable (v0.111.x)")}, starting impl/{variant}");
+            GD.Print($"[SpireAdvisor] loader: game build {(v115 ? "beta (v0.115+)" : beta ? "beta (v0.114.x)" : "stable (v0.111.x)")}, starting impl/{variant}");
             entry.GetMethod("Init", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
         }
         catch (Exception e)

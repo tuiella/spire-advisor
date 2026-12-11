@@ -28,6 +28,8 @@ public static class Entry
     public const string Version = "1.8.0";
 #if STS2_V111
     public const string GameTarget = "v0.111.1";
+#elif STS2_V115
+    public const string GameTarget = "v0.115.0";
 #else
     public const string GameTarget = "v0.114.0";
 #endif
