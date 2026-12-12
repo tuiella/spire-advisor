@@ -9,7 +9,7 @@ namespace SpireAdvisor.Loader;
 
 /// <summary>
 /// Entry point of the dual-version package. ModManager loads only <c>SpireAdvisor.dll</c> from the mod folder and calls
-/// <see cref="Init"/>; this picks <c>impl/v111</c>, <c>impl/v114</c> or <c>impl/v115</c> by looking at what the running game contains,
+/// <see cref="Init"/>; this picks <c>impl/v111</c> or <c>impl/v115</c> (and <c>impl/v114</c> when a package ships it) by looking at what the running game contains,
 /// loads that assembly next to the game's own and hands over to its <c>SpireAdvisor.Entry.Init</c>.
 /// </summary>
 [ModInitializer("Init")]
@@ -31,7 +31,9 @@ public static class Loader
             string path = Path.Combine(modDir, "impl", variant, "SpireAdvisor.Impl.dll");
             if (!File.Exists(path))
             {
-                GD.PrintErr($"[SpireAdvisor] loader: {path} is missing; the mod folder is incomplete (re-extract the whole package).");
+                GD.PrintErr(variant == "v114"
+                    ? "[SpireAdvisor] loader: this package supports game v0.111.1 and v0.115.0 only; game v0.114.x is not supported (update the beta branch to v0.115.0)."
+                    : $"[SpireAdvisor] loader: {path} is missing; the mod folder is incomplete (re-extract the whole package).");
                 return;
             }
             AssemblyLoadContext ctx = AssemblyLoadContext.GetLoadContext(self) ?? AssemblyLoadContext.Default;
