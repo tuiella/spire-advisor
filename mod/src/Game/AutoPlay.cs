@@ -564,16 +564,16 @@ public sealed class AutoPlay
             return;
         }
 
-        // Safety net: never auto-press End Turn when the enemies' shown attacks would kill the player and something
-        // else could still be done. Auto-play stops and hands the turn back.
+        // Safety net: never auto-press End Turn when the enemies' shown attacks would kill the player. This also fires
+        // when End Turn is the only action left: dying writes the run history at once, while stopping here lets the
+        // player quit to the menu and replay the fight from its start.
         if (_cfg.AutoplayLethalGuard && d.Kind == DecisionKind.Combat && d.Actions[targetRow].Verb == Verb.EndTurn
-            && d.Actions.Any(a => a.Verb != Verb.EndTurn)
             && EndTurnLooksLethal(out int incoming, out int hp, out int block))
         {
             TripCircuitBreaker(
                 $"自动运行已暂停：结束回合可能会死（预计伤害 {incoming}，格挡 {block} + 生命 {hp}），请手动处理",
                 $"Auto-play paused: ending the turn may be lethal (incoming {incoming} vs block {block} + HP {hp})",
-                $"자동 플레이 멈춤: 지금 턴을 끝내면 죽을 수 있습니다 (받을 피해 {incoming}, 방어도 {block} + 체력 {hp}). 직접 진행해 주세요");
+                $"자동 플레이 멈춤: 지금 턴을 끝내면 죽을 수 있습니다 (받을 피해 {incoming}, 방어도 {block} + 체력 {hp}). 직접 진행하거나, 메뉴로 나가서 전투를 다시 시작하세요");
             return;
         }
 
