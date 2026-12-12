@@ -25,7 +25,7 @@ namespace SpireAdvisor;
 [ModInitializer("Init")]
 public static class Entry
 {
-    public const string Version = "1.8.0";
+    public const string Version = "1.9.0";
 #if STS2_V111
     public const string GameTarget = "v0.111.1";
 #elif STS2_V115
@@ -33,6 +33,18 @@ public static class Entry
 #else
     public const string GameTarget = "v0.114.0";
 #endif
+
+    public static bool IsBetaVersion =>
+        Version.Contains("beta", StringComparison.OrdinalIgnoreCase)
+        || Version.Contains("alpha", StringComparison.OrdinalIgnoreCase)
+        || Version.Contains("-rc", StringComparison.OrdinalIgnoreCase)
+        || Version.Contains("exp", StringComparison.OrdinalIgnoreCase);
+
+    public static string BetaBadgeText =>
+        Version.Contains("alpha", StringComparison.OrdinalIgnoreCase) ? "ALPHA"
+        : Version.Contains("-rc", StringComparison.OrdinalIgnoreCase) ? "RC"
+        : Version.Contains("exp", StringComparison.OrdinalIgnoreCase) ? "LAB"
+        : "BETA";
 
     public static string ModDir = "";
     /// <summary>Set by loader/ before Init when this assembly is loaded from a subfolder of the mod folder.</summary>
@@ -173,13 +185,35 @@ public static class Entry
         }
     }
 
+    public static void EnsureFontsForCurrentLanguage()
+    {
+        try
+        {
+            NGame? game = NGame.Instance;
+            if (game == null)
+            {
+                return;
+            }
+            string lang = LocManager.Instance?.Language ?? "";
+            TryLoadFonts(game, lang);
+        }
+        catch (Exception fe)
+        {
+            Log.Warn("font refresh failed: " + fe.Message);
+        }
+    }
+
     private static void TryLoadFonts(NGame game, string lang)
     {
         try
         {
-            if (Labels.Chinese || FontManager.NeedsFontSubstitution(lang))
+            // A UI language picked in settings can differ from the game's; Korean then needs the game's Korean font set.
+            bool koOverride = Labels.Korean && !lang.StartsWith("ko", StringComparison.OrdinalIgnoreCase);
+            if (Labels.Chinese || koOverride || FontManager.NeedsFontSubstitution(lang))
             {
-                string set = FontManager.NeedsFontSubstitution(lang) ? lang : "zhs";
+                string set = Labels.Chinese
+                    ? (lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase) && FontManager.NeedsFontSubstitution(lang) ? lang : "zhs")
+                    : koOverride ? "kor" : lang;
                 Ui.Hud.BodyFont = set == "zhs" ? ResourceLoader.Load<Font>("res://themes/fonts/zhs/source_han_serif_sc_medium_shared.tres") : FontManager.GetSubstituteFont(set, FontType.Regular);
                 Ui.Hud.BoldFont = FontManager.GetSubstituteFont(set, FontType.Bold);
             }
@@ -187,6 +221,7 @@ public static class Entry
             {
                 Label? sample = Game.Assist.FindAll<Label>(game).Find(l => l.GetThemeFont("font")?.ResourcePath is { Length: > 0 });
                 Ui.Hud.BodyFont = sample?.GetThemeFont("font");
+                Ui.Hud.BoldFont = null;
             }
         }
         catch (Exception fe)

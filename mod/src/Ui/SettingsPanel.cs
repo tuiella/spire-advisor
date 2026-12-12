@@ -204,6 +204,9 @@ public sealed class SettingsPanel
     private readonly float _scale;
 
     private readonly List<Action> _refreshers = new List<Action>();
+    private readonly LineEdit _presetNameInput;
+    private readonly HFlowContainer _customPresetsFlow;
+    private readonly Label _customPresetsStatus;
 
     // ---- Hotkey re-binding ----
     private readonly List<(Func<string> Name, Func<string> Get, Action<string> Set)> _keyBinds = new List<(Func<string>, Func<string>, Action<string>)>();
@@ -504,6 +507,7 @@ public sealed class SettingsPanel
     private bool _dragging;
     private Vector2 _dragOffset;
     private bool _positionedOnce;
+    private readonly Vector2? _initialPosition;
 
     private bool _saveDirty;
     private double _saveDueMs;
@@ -532,6 +536,17 @@ public sealed class SettingsPanel
 
     public bool Visible => _layer.Visible;
 
+    /// <summary>Asked when Language or HUD Scale changes and the overlay must be rebuilt live.</summary>
+    public Action? UiRebuildRequested;
+
+    /// <summary>Panel position, so a live UI rebuild can reopen settings where they were.</summary>
+    public Vector2 PanelPosition => _panel.Position;
+
+    public void Dispose()
+    {
+        try { _layer.QueueFree(); } catch { }
+    }
+
     public SettingsPanel(
         Node parent,
         Config cfg,
@@ -539,7 +554,8 @@ public sealed class SettingsPanel
         float scale,
         Func<SpireAdvisor.Game.AutoPlayScope, bool> getAutoplayEnabled,
         Action<SpireAdvisor.Game.AutoPlayScope, bool> setAutoplayEnabled,
-        ManagedServer? server = null)
+        ManagedServer? server = null,
+        Vector2? initialPosition = null)
     {
         _cfg = cfg;
         _configPath = configPath;
@@ -547,6 +563,7 @@ public sealed class SettingsPanel
         _getAutoplayEnabled = getAutoplayEnabled;
         _setAutoplayEnabled = setAutoplayEnabled;
         _server = server;
+        _initialPosition = initialPosition;
         _onEscPressed = () =>
         {
             if (Visible)
@@ -1110,6 +1127,58 @@ public sealed class SettingsPanel
             },
             idx => idx == 0 ? (zh ? "跟随上局" : Labels.Ko("Follow Last", "지난 판과 같게")) : $"A{idx - 1}");
 
+        AddSectionHeader(body, L3("界面与显示", "Interface & Display", "화면 표시"));
+        string[] langCodes = { "auto", "ko", "zh", "en" };
+        AddCycleSelector(body, L3("界面语言", "Language", "표시 언어"), langCodes.Length,
+            () => Math.Max(0, Array.IndexOf(langCodes, Config.NormalizeLanguage(_cfg.Language))),
+            idx =>
+            {
+                _cfg.Language = langCodes[idx];
+                NotifyChanged(immediateSave: true);
+                UiRebuildRequested?.Invoke();
+            },
+            idx => idx switch
+            {
+                1 => "한국어",
+                2 => "简体中文",
+                3 => "English",
+                _ => L3("跟随游戏", "Follow game", "게임 언어 따라가기"),
+            });
+        AddCycleSelector(body, L3("显示条数", "Rows shown", "보여 줄 선택지 수"), 16,
+            () => Math.Clamp(_cfg.TopN, 1, 16) - 1,
+            idx =>
+            {
+                _cfg.TopN = idx + 1;
+                NotifyChanged(immediateSave: false);
+            },
+            idx => L3($"前 {idx + 1} 项", $"Top {idx + 1}", $"상위 {idx + 1}개"));
+        float[] topPs = { 1.0f, 0.95f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f };
+        AddCycleSelector(body, L3("概率截断", "Cumulative cut", "누적 확률 컷"), topPs.Length,
+            () =>
+            {
+                int best = 0;
+                for (int i = 1; i < topPs.Length; i++)
+                {
+                    if (Math.Abs(topPs[i] - _cfg.TopP) < Math.Abs(topPs[best] - _cfg.TopP)) best = i;
+                }
+                return best;
+            },
+            idx =>
+            {
+                _cfg.TopP = topPs[idx];
+                NotifyChanged(immediateSave: false);
+            },
+            idx => idx == 0
+                ? L3("关闭", "Off", "끔")
+                : L3($"累计 {topPs[idx] * 100:0}% 内", $"within {topPs[idx] * 100:0}%", $"합계 {topPs[idx] * 100:0}%까지"));
+        AddTogglePill(body, L3("战斗中附带结束回合与药水行", "Combat: also show End Turn and potion rows", "전투 중 턴 종료·포션 줄도 표시"),
+            () => _cfg.ShowCombatExtraRows,
+            v =>
+            {
+                _cfg.ShowCombatExtraRows = v;
+                NotifyChanged(immediateSave: false);
+            });
+
         AddSectionHeader(body, L3("界面显示强度", "On-Screen Strength", "화면 표시 진하기"));
         AddTimerRow(body, L3("选项高亮：卡牌、奖励、事件", "Highlights: cards, rewards, events", "선택지 강조: 카드·보상·이벤트"), 10, 100, 100, 5, () => _cfg.OpacityHighlight, v => _cfg.OpacityHighlight = v, null, "%");
         AddTimerRow(body, L3("选项高亮：地图节点", "Highlights: map nodes", "선택지 강조: 지도 갈림길"), 10, 100, 100, 5, () => _cfg.OpacityMapHighlight, v => _cfg.OpacityMapHighlight = v, null, "%");
@@ -1118,6 +1187,40 @@ public sealed class SettingsPanel
 
         // ---- Section 2: Combat & Action Delays ----
         body = pageSpeed;
+        AddSectionHeader(body, L3("自定义速度模板（保存全部 12 项时长）", "Custom Speed Presets (all 12 timers)", "내 속도 템플릿 (아래 12개 시간을 통째로 저장)"));
+        HBoxContainer savePresetRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        savePresetRow.AddThemeConstantOverride("separation", (int)(6 * _scale));
+        body.AddChild(savePresetRow);
+        _presetNameInput = new LineEdit
+        {
+            PlaceholderText = L3("输入模板名", "Preset name", "템플릿 이름 (예: 방송용 느림)"),
+            MaxLength = 24,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            ClearButtonEnabled = true,
+        };
+        if (Hud.BodyFont != null)
+        {
+            _presetNameInput.AddThemeFontOverride("font", Hud.BodyFont);
+        }
+        _presetNameInput.AddThemeFontSizeOverride("font_size", Math.Max(10, (int)(12 * _scale)));
+        _presetNameInput.AddThemeColorOverride("font_color", Hud.Cream);
+        _presetNameInput.AddThemeColorOverride("font_placeholder_color", Hud.Muted);
+        _presetNameInput.AddThemeStyleboxOverride("normal", MakeStyle(new Color(1f, 1f, 1f, 0.06f), new Color(Hud.GoldDim, 0.55f), 5, 8, 4));
+        _presetNameInput.AddThemeStyleboxOverride("focus", MakeStyle(new Color(1f, 1f, 1f, 0.10f), new Color(Hud.Gold, 0.90f), 5, 8, 4));
+        _presetNameInput.TextSubmitted += _ => SaveCurrentAsCustomPreset();
+        savePresetRow.AddChild(_presetNameInput);
+        Button savePresetBtn = MakeButton(savePresetRow, L3("保存模板", "Save Preset", "지금 값 저장"), 12, new Color(Hud.Gold, 0.16f), new Color(Hud.Gold, 0.72f), Hud.Gold);
+        savePresetBtn.TooltipText = L3("同名自动覆盖", "Overwrites a preset with the same name", "같은 이름이 있으면 덮어씁니다");
+        savePresetBtn.Pressed += SaveCurrentAsCustomPreset;
+        _customPresetsFlow = new HFlowContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _customPresetsFlow.AddThemeConstantOverride("h_separation", (int)(6 * _scale));
+        _customPresetsFlow.AddThemeConstantOverride("v_separation", (int)(5 * _scale));
+        body.AddChild(_customPresetsFlow);
+        _customPresetsStatus = MakeLabel(body, "", 12, Hud.Muted);
+        _customPresetsStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        RebuildCustomPresetsUi(null);
+
         AddSectionHeader(body, zh ? "战斗与操作时长（毫秒 / 秒）" : Labels.Ko("Combat & Action Delays (ms / s)", "전투·행동 지연 (ms / 초)"));
 
         AddTimerRow(body,
@@ -1227,6 +1330,75 @@ public sealed class SettingsPanel
     private static string DefaultStatusText() =>
         Labels.Chinese ? "拖动面板顶部可移动 · 所有修改实时生效并自动保存" : Labels.Ko("Drag panel to move · Changes apply live & auto-save", "창을 끌어서 이동 · 변경은 바로 적용·자동 저장");
 
+    private void SaveCurrentAsCustomPreset()
+    {
+        string name = (_presetNameInput.Text ?? "").Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            string prefix = L3("模板 ", "Preset ", "템플릿 ");
+            int n = (_cfg.CustomSpeedPresets?.Count ?? 0) + 1;
+            while (_cfg.CustomSpeedPresets != null && _cfg.CustomSpeedPresets.Exists(p => string.Equals(p.Name, prefix + n, StringComparison.OrdinalIgnoreCase)))
+            {
+                n++;
+            }
+            name = prefix + n;
+        }
+        bool existed = _cfg.CustomSpeedPresets != null && _cfg.CustomSpeedPresets.Exists(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        CustomSpeedPreset saved = _cfg.SaveOrUpdateCustomPreset(name);
+        _presetNameInput.Text = saved.Name;
+        _presetNameInput.ReleaseFocus();
+        NotifyChanged(immediateSave: true);
+        RebuildCustomPresetsUi(existed
+            ? L3($"已覆盖「{saved.Name}」", $"Updated '{saved.Name}'", $"덮어썼습니다: {saved.Name}")
+            : L3($"已保存「{saved.Name}」", $"Saved '{saved.Name}'", $"저장했습니다: {saved.Name}"));
+    }
+
+    private void RebuildCustomPresetsUi(string? message)
+    {
+        foreach (Node child in _customPresetsFlow.GetChildren())
+        {
+            _customPresetsFlow.RemoveChild(child);
+            child.QueueFree();
+        }
+        List<CustomSpeedPreset> list = _cfg.CustomSpeedPresets ?? new List<CustomSpeedPreset>();
+        _customPresetsFlow.Visible = list.Count > 0;
+        _customPresetsStatus.Text = message
+            ?? (list.Count == 0
+                ? L3("暂无自定义模板：调好下方时长后输入名称保存", "No presets yet: tune the timers below, name them and save", "저장한 템플릿이 없습니다. 아래 시간을 맞춘 뒤 이름을 넣고 저장하세요")
+                : L3("点击名称应用，✕ 删除", "Click a name to apply, ✕ to delete", "이름을 누르면 적용, ✕는 삭제"));
+        foreach (CustomSpeedPreset preset in list)
+        {
+            HBoxContainer chip = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            chip.AddThemeConstantOverride("separation", Math.Max(1, (int)(2 * _scale)));
+            _customPresetsFlow.AddChild(chip);
+            Button applyBtn = MakeButton(chip, preset.Name, 12, new Color(Hud.Gold, 0.12f), new Color(Hud.Gold, 0.55f), Hud.Cream);
+            applyBtn.TooltipText = L3(
+                $"出牌 {preset.AutoplayDelayCombatCardMs}ms · 结束 {preset.AutoplayDelayCombatEndTurnMs}ms · 地图 {preset.AutoplayDelayMapMs}ms",
+                $"Card {preset.AutoplayDelayCombatCardMs}ms · End turn {preset.AutoplayDelayCombatEndTurnMs}ms · Map {preset.AutoplayDelayMapMs}ms",
+                $"카드 {preset.AutoplayDelayCombatCardMs}ms · 턴 종료 {preset.AutoplayDelayCombatEndTurnMs}ms · 지도 {preset.AutoplayDelayMapMs}ms");
+            CustomSpeedPreset p = preset;
+            applyBtn.Pressed += () =>
+            {
+                _cfg.ApplyCustomSpeedPreset(p);
+                _presetNameInput.Text = p.Name;
+                RefreshFromConfig();
+                NotifyChanged(immediateSave: true);
+                _customPresetsStatus.Text = L3($"已应用「{p.Name}」", $"Applied '{p.Name}'", $"적용했습니다: {p.Name}");
+            };
+            Button delBtn = MakeButton(chip, "✕", 11, new Color(Hud.Bad, 0.12f), new Color(Hud.Bad, 0.50f), Hud.Muted);
+            delBtn.CustomMinimumSize = new Vector2(22 * _scale, 0);
+            string delName = preset.Name;
+            delBtn.Pressed += () =>
+            {
+                if (_cfg.DeleteCustomSpeedPreset(delName))
+                {
+                    NotifyChanged(immediateSave: true);
+                    RebuildCustomPresetsUi(L3($"已删除「{delName}」", $"Deleted '{delName}'", $"지웠습니다: {delName}"));
+                }
+            };
+        }
+    }
+
     public void Toggle()
     {
         if (Visible) Hide();
@@ -1252,7 +1424,9 @@ public sealed class SettingsPanel
         string runChar,
         bool switching,
         string? warningText,
-        bool warningSevere)
+        bool warningSevere,
+        int activeModelVersion = 0,
+        string? protocolTag = null)
     {
         bool zh = Labels.Chinese;
         bool isAuto = !string.Equals(selectionMode, "manual", StringComparison.OrdinalIgnoreCase);
@@ -1269,8 +1443,8 @@ public sealed class SettingsPanel
                 : Labels.CharacterName(activeModelChar);
             string modeTag = isAuto ? (zh ? "自动匹配" : Labels.Ko("Auto", "자동")) : (zh ? "手动固定" : Labels.Ko("Manual", "수동"));
             _modelInfoLabel.Text = zh
-                ? $"当前: {activeModelFile} [{charTag}] · {modeTag}"
-                : Labels.Ko($"Active: {activeModelFile} [{charTag}] · {modeTag}", $"사용 중: {activeModelFile} [{charTag}] · {modeTag}");
+                ? $"当前: {Labels.FormatModelVersion(activeModelFile, activeModelVersion, protocolTag)} [{charTag}] · {modeTag}"
+                : Labels.Ko($"Active: {Labels.FormatModelVersion(activeModelFile, activeModelVersion, protocolTag)} [{charTag}] · {modeTag}", $"사용 중: {Labels.FormatModelVersion(activeModelFile, activeModelVersion, protocolTag)} [{charTag}] · {modeTag}");
             _modelInfoLabel.AddThemeColorOverride("font_color", isAuto ? Hud.Good : Hud.Gold);
         }
         else
@@ -1288,7 +1462,7 @@ public sealed class SettingsPanel
         }
 
         System.Text.StringBuilder sig = new System.Text.StringBuilder(256);
-        sig.Append(isAuto ? 'A' : 'M').Append('|').Append(selectedModel).Append('|').Append(activeModelFile).Append('|').Append(runChar).Append('|').Append(switching ? '1' : '0');
+        sig.Append(isAuto ? 'A' : 'M').Append('|').Append(selectedModel).Append('|').Append(activeModelFile).Append('|').Append(activeModelVersion).Append('|').Append(protocolTag ?? "").Append('|').Append(runChar).Append('|').Append(switching ? '1' : '0');
         for (int i = 0; i < models.Count; i++)
         {
             sig.Append('|').Append(models[i].Id).Append(':').Append(models[i].File).Append(':').Append(models[i].Character).Append(':').Append(models[i].Active ? '1' : '0').Append(models[i].Failed ? 'F' : 'O').Append(models[i].IsDread ? 'D' : 'S');
@@ -1607,7 +1781,14 @@ public sealed class SettingsPanel
 
         Vector2 size = _panel.Size;
         if (size.X < panelW) size.X = panelW;
-        if (!_positionedOnce)
+        if (!_positionedOnce && _initialPosition is Vector2 initPos)
+        {
+            _positionedOnce = true;
+            _panel.Position = new Vector2(
+                Math.Clamp(initPos.X, 0, Math.Max(0, vp.X - size.X)),
+                Math.Clamp(initPos.Y, 0, Math.Max(0, vp.Y - 60)));
+        }
+        else if (!_positionedOnce)
         {
             _positionedOnce = true;
             _panel.Position = new Vector2(

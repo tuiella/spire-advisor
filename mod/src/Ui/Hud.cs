@@ -798,6 +798,18 @@ public sealed class Hud
 
     public void SetModel(string text) => _model.Text = text;
 
+    /// <summary>Short model line in the header; the full name (with step and protocol) as its tooltip.</summary>
+    public void SetModel(string text, string tooltip)
+    {
+        _model.Text = text;
+        _model.TooltipText = tooltip;
+    }
+
+    public void Dispose()
+    {
+        try { _layer.QueueFree(); } catch { }
+    }
+
     public void SetWarning(string? text, bool severe = false)
     {
         bool vis = !string.IsNullOrEmpty(text);
