@@ -221,6 +221,8 @@ public sealed class SettingsPanel
     public Func<string>? ChoiceStats;
     public Func<bool>? AdviceOnScreen;
     private Label? _adviceStateLabel;
+    private Action? _verdictPreview;
+    private bool? _adviceShownLast;
     public Action? OpenChoiceFolder;
 
     /// <summary>True while a hotkey is being captured (and until the captured key is released).</summary>
@@ -781,143 +783,243 @@ public sealed class SettingsPanel
         SyncModelFold();
 
         // ---- Section 1: Quick Toggles ----
-        // ---- Win-rate swing popup & manual-choice record ----
-        AddSectionHeader(body, L3("胜率涨跌提示", "Win-Rate Swing Display", "승률 등락 표시"));
-        HBoxContainer swingRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        swingRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
-        body.AddChild(swingRow);
-        AddTogglePill(swingRow, L3("胜率涨跌飘字", "Win-Rate Swing Numbers", "승률 등락 표시"), () => _cfg.WinratePopupEnabled, v => { _cfg.WinratePopupEnabled = v; NotifyChanged(immediateSave: true); });
-        HBoxContainer swingWhereRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        swingWhereRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
-        body.AddChild(swingWhereRow);
-        MakeLabel(swingWhereRow, L3("显示场合:", "Show in:", "표시할 곳:"), 12, SoftText);
-        AddTogglePill(swingWhereRow, L3("战斗", "Combat", "전투"), () => _cfg.WinratePopupCombat, v => { _cfg.WinratePopupCombat = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(swingWhereRow, L3("选牌", "Card Select", "카드 선택"), () => _cfg.WinratePopupCard, v => { _cfg.WinratePopupCard = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(swingWhereRow, L3("地图", "Map", "지도"), () => _cfg.WinratePopupMap, v => { _cfg.WinratePopupMap = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(swingWhereRow, L3("遗物/奖励", "Relics", "유물·보상"), () => _cfg.WinratePopupRelic, v => { _cfg.WinratePopupRelic = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(swingWhereRow, L3("古神遗物", "Ancient Relics", "고대의 존재 유물"), () => _cfg.WinratePopupAncient, v => { _cfg.WinratePopupAncient = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(swingWhereRow, L3("其他", "Other", "기타"), () => _cfg.WinratePopupOther, v => { _cfg.WinratePopupOther = v; NotifyChanged(immediateSave: true); });
-        // ---- Verdict in front of the swing number ----
-        AddSectionHeader(body, L3("涨跌评语", "Swing Verdict", "평가 문구"));
+        // ---- Win-rate swing tab: what is shown, a live preview, where it applies, the record file ----
         int vLang = Labels.Chinese ? SwingVerdict.LangZh : Labels.Korean ? SwingVerdict.LangKo : SwingVerdict.LangEn;
-        Label[] vPreview = new Label[3];
-        Label[] vGrid = new Label[5];
-        VBoxContainer vGridBox = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
-        void VerdictChanged()
+        Color fold = new Color(1f, 1f, 1f, 0.06f);
+
+        // name on the left, control on the right
+        HBoxContainer SettingRow(Control parent, string name, float controlWidth)
         {
-            SwingVerdict.LuckNote = _cfg.SwingVerdictLuckNote;
-            // three fixed sample decisions: (differed, my %, top %, swing, noun, win rate before)
-            (string Zh, string En, string Ko, bool Differ, double Mine, double Top, double Delta, int Noun, double Before)[] samples =
+            HBoxContainer row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            row.AddThemeConstantOverride("separation", (int)(8 * _scale));
+            parent.AddChild(row);
+            Label l = MakeLabel(row, name, 13, Hud.Cream);
+            l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            HBoxContainer slot = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(controlWidth * _scale, 0) };
+            row.AddChild(slot);
+            return slot;
+        }
+        void OnOff(Control slot, Func<bool> getter, Action<bool> setter) =>
+            AddTogglePill(slot, () => getter() ? L3("开", "On", "켜짐") : L3("关", "Off", "꺼짐"), getter, setter);
+        void Selector(Control slot, int count, Func<int> get, Action<int> set, Func<int, string> format)
+        {
+            AddCycleSelector(slot, "", count, get, set, format);
+            if (slot.GetChildCount() > 0 && slot.GetChild(slot.GetChildCount() - 1) is Control wrap && wrap.GetChildCount() > 0 && wrap.GetChild(0) is Control title)
             {
-                ("战斗，与 AI 不同（AI 给 0.5%）", "Combat, against the AI (it gave 0.5%)", "전투, AI가 거의 안 본 수(0.5%)", true, 0.005, 0.93, -3.1, SwingVerdict.NounCombat, 0.55),
-                ("选牌，与 AI 首选一致", "Card reward, the AI's top pick", "보상 카드, AI 1순위와 같음", false, 0.90, 0.90, -2.4, SwingVerdict.NounPick, 0.97),
-                ("地图，接近 AI 首选（30% 对 60%）", "Map, close to the AI's pick (30% vs 60%)", "지도, 근소한 차이(30% 대 60%)", true, 0.30, 0.60, 4.6, SwingVerdict.NounMap, 0.10),
-            };
-            for (int i = 0; i < samples.Length; i++)
-            {
-                var s = samples[i];
-                string verdict = _cfg.SwingVerdictStyle == 1 ? "" : SwingVerdict.Text(s.Differ, s.Mine, s.Top, s.Delta, s.Noun, vLang);
-                string num = (s.Delta < 0 ? "-" : "+") + Math.Abs(s.Delta).ToString("0.0") + "%p";
-                string shown = _cfg.SwingVerdictStyle == 2 && verdict.Length > 0 ? verdict : (verdict.Length > 0 ? verdict + " " : "") + num;
-                bool hidden = Math.Abs(s.Delta) < SwingVerdict.ShowFrom(_cfg.SwingShowLevel, s.Noun == SwingVerdict.NounMap);
-                vPreview[i].Text = L3(s.Zh, s.En, s.Ko) + " " + num + "  →  "
-                    + (hidden ? L3("（按当前标准不显示）", "(not shown at this level)", "(지금 기준에서는 뜨지 않음)") : shown);
-                vPreview[i].AddThemeColorOverride("font_color", hidden ? SoftText : s.Delta < 0 ? new Color(1f, 0.55f, 0.50f) : new Color(0.60f, 0.92f, 0.62f));
-            }
-            double[] st = SwingVerdict.StepsFor(false), mp = SwingVerdict.StepsFor(true);
-            string F(double[] a) => a[0].ToString("0.#") + " / " + a[1].ToString("0.#") + " / " + a[2].ToString("0.#") + "%p";
-            vGrid[0].Text = L3("涨跌分级：", "Swing steps: ", "등락 단계: ") + F(st) + L3("，地图 ", ", map ", ", 지도 ") + F(mp)
-                + L3("。每行从大跌到大涨。", ". Each row runs from big drop to big rise.", ". 각 줄은 큰 하락부터 큰 상승 순서입니다.");
-            string[] rowNames =
-            {
-                L3("与首选一致", "Same as top pick", "1순위와 같음"), L3("接近首选", "Close to it", "근소한 차이"),
-                L3("明显低于首选", "Clearly below", "뚜렷이 낮게 본 수"), L3("几乎未考虑", "Barely considered", "거의 안 본 수"),
-            };
-            for (int g = 0; g < 4; g++)
-            {
-                List<string> cells = new List<string>();
-                for (int sw = 0; sw < 7; sw++)
-                {
-                    cells.Add(g == 0 && sw < 3 && !_cfg.SwingVerdictLuckNote ? "—" : SwingVerdict.Cell(g, sw, SwingVerdict.NounCombat, vLang));
-                }
-                vGrid[g + 1].Text = rowNames[g] + ":  " + string.Join("  /  ", cells);
+                title.Visible = false;
             }
         }
+        Label Help(Control parent, string text)
+        {
+            Label l = MakeLabel(parent, text, 12, SoftText);
+            l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            return l;
+        }
+        VBoxContainer Fold(Control parent, string title)
+        {
+            Button b = MakeButton(parent, "▶ " + title, 12, fold, new Color(Neutral, 0.60f), Hud.Cream);
+            b.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+            VBoxContainer box = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+            box.AddThemeConstantOverride("separation", (int)(4 * _scale));
+            parent.AddChild(box);
+            b.Pressed += () =>
+            {
+                box.Visible = !box.Visible;
+                b.Text = (box.Visible ? "▼ " : "▶ ") + title;
+            };
+            return box;
+        }
+        GridContainer Grid(Control parent, int columns)
+        {
+            GridContainer g = new GridContainer { Columns = columns, MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            g.AddThemeConstantOverride("h_separation", (int)(8 * _scale));
+            g.AddThemeConstantOverride("v_separation", (int)(4 * _scale));
+            parent.AddChild(g);
+            return g;
+        }
+
+        Label[] pvResult = new Label[3];
+        Label levelHelp = null!;
+        Label[][] gridCells = new Label[4][];
+        Action verdictChanged = () => { };
         void VerdictSet(Action apply)
         {
             apply();
-            VerdictChanged();
+            verdictChanged();
             NotifyChanged(immediateSave: true);
         }
 
-        HBoxContainer vStyleRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        vStyleRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
-        body.AddChild(vStyleRow);
+        // -- 1. what is shown --
+        AddSectionHeader(body, L3("胜率涨跌提示", "Win-Rate Swing Display", "승률 등락 표시"));
+        OnOff(SettingRow(body, L3("胜率涨跌提示", "Show win-rate swings", "승률 등락 표시"), 96),
+            () => _cfg.WinratePopupEnabled, v => VerdictSet(() => _cfg.WinratePopupEnabled = v));
         string[] styleNames = { L3("评语和数字", "Verdict and number", "문구와 숫자"), L3("仅数字", "Number only", "숫자만"), L3("仅评语", "Verdict only", "문구만") };
-        AddCycleSelector(vStyleRow, L3("显示方式:", "Show:", "표시 방식:"), styleNames.Length,
+        Selector(SettingRow(body, L3("显示内容", "What to show", "표시 내용"), 300), styleNames.Length,
             () => Math.Clamp(_cfg.SwingVerdictStyle, 0, 2), idx => VerdictSet(() => _cfg.SwingVerdictStyle = idx), idx => styleNames[idx]);
         string[] levelNames =
         {
-            L3("小幅涨跌也显示 (0.5%p 起)", "Small swings too (from 0.5%p)", "작은 등락에도 (0.5%p부터)"),
-            L3("明显涨跌才显示 (2%p 起)", "Clear swings (from 2%p)", "뚜렷한 등락부터 (2%p부터)"),
-            L3("仅大幅涨跌 (5%p 起)", "Big swings only (from 5%p)", "큰 등락에만 (5%p부터)"),
+            L3("小幅涨跌也显示 (0.5%p)", "Small swings too (0.5%p)", "작은 등락에도 (0.5%p)"),
+            L3("明显涨跌才显示 (2%p)", "Clear swings (2%p)", "뚜렷한 등락부터 (2%p)"),
+            L3("仅大幅涨跌 (5%p)", "Big swings only (5%p)", "큰 등락에만 (5%p)"),
         };
-        AddCycleSelector(vStyleRow, L3("何时显示:", "Show on:", "평가가 뜨는 기준:"), levelNames.Length,
+        Selector(SettingRow(body, L3("显示标准", "Show from", "표시 기준"), 300), levelNames.Length,
             () => Math.Clamp(_cfg.SwingShowLevel, 0, 2), idx => VerdictSet(() => _cfg.SwingShowLevel = idx), idx => levelNames[idx]);
-        Label vLevelHelp = MakeLabel(body, L3(
-            "涨跌小于这个值时不显示。地图选择的涨跌本来就大，按两倍计算。",
-            "Swings smaller than this are not shown. Map choices swing more by nature, so they use double.",
-            "등락이 이 값보다 작으면 뜨지 않습니다. 지도 선택은 원래 등락이 커서 두 배 값을 씁니다."), 12, SoftText);
-        vLevelHelp.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        levelHelp = Help(body, "");
+        levelHelp.HorizontalAlignment = HorizontalAlignment.Right;
+        OnOff(SettingRow(body, L3("首选也显示运气评语", "Luck note on a top pick", "최선의 선택에도 불운 문구 표시"), 96),
+            () => _cfg.SwingVerdictLuckNote, v => VerdictSet(() => _cfg.SwingVerdictLuckNote = v));
+        Help(body, L3("选了首选但胜率下跌时，显示「最优，运差」之类的评语。",
+            "When a top pick is followed by a drop, says something like \"Best, tough break\".",
+            "1순위를 골랐는데 승률이 내리면 \"최선, 아쉬운 운\"처럼 표시합니다."));
 
-        HBoxContainer vPartsRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        vPartsRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
-        body.AddChild(vPartsRow);
-        AddTogglePill(vPartsRow, L3("照推荐仍下跌时的运气评语", "Luck note when a top pick drops", "1순위를 골랐는데 내렸을 때 불운 문구"), () => _cfg.SwingVerdictLuckNote, v => VerdictSet(() => _cfg.SwingVerdictLuckNote = v));
-
-        _adviceStateLabel = MakeLabel(body, "", 12, SoftText);
+        // -- 2. preview --
+        AddSectionHeader(body, L3("预览", "Preview", "미리보기"));
+        _adviceStateLabel = MakeLabel(body, "", 12, SoftText, bold: true);
         _adviceStateLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        GridContainer pvGrid = Grid(body, 2);
+        MakeLabel(pvGrid, L3("选择情况", "Decision", "선택 상황"), 12, SoftText).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        MakeLabel(pvGrid, L3("画面上显示", "What appears", "화면에 뜨는 내용"), 12, SoftText).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        // fixed sample decisions: label, place toggle, differed, my %, top %, swing, noun
+        (string Name, Func<bool> Where, string WhereName, bool Differ, double Mine, double Top, double Delta, int Noun)[] samples =
+        {
+            (L3("选牌：AI 明显看低的牌，下跌 3.1%p", "Card reward: a pick the AI rated clearly lower, -3.1%p", "카드 선택: AI가 뚜렷이 낮게 본 카드, 3.1%p 하락"),
+                () => _cfg.WinratePopupCard, L3("选牌", "Card Select", "카드 선택"), true, 0.05, 0.90, -3.1, SwingVerdict.NounPick),
+            (L3("地图：不是首选的路线，上涨 3.1%p", "Map: not the top route, +3.1%p", "지도: 1순위가 아닌 길, 3.1%p 상승"),
+                () => _cfg.WinratePopupMap, L3("地图", "Map", "지도"), true, 0.30, 0.60, 3.1, SwingVerdict.NounMap),
+            (L3("战斗：选了首选，下跌 6%p", "Combat: the top pick, -6%p", "전투: 1순위 선택, 6%p 하락"),
+                () => _cfg.WinratePopupCombat, L3("战斗", "Combat", "전투"), false, 0.90, 0.90, -6.0, SwingVerdict.NounCombat),
+        };
+        for (int i = 0; i < samples.Length; i++)
+        {
+            Label name = MakeLabel(pvGrid, samples[i].Name, 12, Hud.Cream);
+            name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            pvResult[i] = MakeLabel(pvGrid, "", 13, Hud.Cream, bold: true);
+            pvResult[i].SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            pvResult[i].AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        }
+
+        VBoxContainer endTurnBox = Fold(body, L3("结束回合时的规则", "Rules for ending the turn", "턴을 종료할 때의 평가 규칙"));
+        GridContainer etGrid = Grid(endTurnBox, 2);
+        (string A, string B)[] etRows =
+        {
+            (L3("AI 推荐的行动", "What the AI advised", "AI가 추천한 행동"), L3("结束回合时", "If you end the turn", "턴을 종료하면")),
+            (L3("结束回合", "End turn", "턴 종료"), L3("不显示", "Nothing shown", "표시 안 함")),
+            (L3("使用药水", "Use a potion", "포션 사용"), SwingVerdict.PassedText(SwingVerdict.PassedPotion, vLang)),
+            (L3("打出卡牌", "Play a card", "카드 사용"), SwingVerdict.PassedText(SwingVerdict.PassedCard, vLang)),
+        };
+        for (int i = 0; i < etRows.Length; i++)
+        {
+            MakeLabel(etGrid, etRows[i].A, 12, i == 0 ? SoftText : Hud.Cream).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            MakeLabel(etGrid, etRows[i].B, 12, i == 0 ? SoftText : Hud.Cream).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        }
+        Help(endTurnBox, L3("结束回合后的涨跌来自敌人回合和抽牌，所以不作评价。",
+            "What follows an end turn is the enemy turn and the draw, so it is not graded.",
+            "턴을 넘긴 뒤의 등락은 적 턴과 뽑는 카드에서 나오므로 평가하지 않습니다."));
+
+        VBoxContainer allBox = Fold(body, L3("查看全部评语", "Every verdict", "평가 문구 전체 보기"));
+        Help(allBox, L3("评语取决于与 AI 推荐的差距和胜率变化。示例用词为战斗。",
+            "The verdict depends on how far the pick was from the AI's and how the win rate moved. Shown with the combat wording.",
+            "AI 추천과 얼마나 달랐는지, 승률이 어떻게 움직였는지에 따라 문구가 달라집니다. 낱말은 전투 기준입니다."));
+        string[] colNames =
+        {
+            L3("大跌", "Big drop", "큰 하락"), L3("下跌", "Drop", "하락"), L3("小跌", "Small drop", "작은 하락"), L3("持平", "Flat", "변화 없음"),
+            L3("小涨", "Small rise", "작은 상승"), L3("上涨", "Rise", "상승"), L3("大涨", "Big rise", "큰 상승"),
+        };
+        string[] rowNames =
+        {
+            L3("与首选一致", "Same as the top pick", "1순위와 같음"), L3("接近首选", "Close to it", "근소한 차이"),
+            L3("明显低于首选", "Clearly below it", "뚜렷이 낮게 본 수"), L3("几乎未考虑", "Barely considered", "거의 안 본 수"),
+        };
+        Label GridCell(GridContainer g, string text, int size, Color color)
+        {
+            Label l = MakeLabel(g, text, size, color);
+            l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            l.CustomMinimumSize = new Vector2(64 * _scale, 0);
+            l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            l.HorizontalAlignment = HorizontalAlignment.Center;
+            return l;
+        }
+        GridContainer colGrid = Grid(allBox, 7);
+        for (int c = 0; c < 7; c++)
+        {
+            GridCell(colGrid, colNames[c], 11, c < 3 ? new Color(1f, 0.62f, 0.58f) : c > 3 ? new Color(0.62f, 0.92f, 0.64f) : SoftText);
+        }
+        for (int g = 0; g < 4; g++)
+        {
+            MakeLabel(allBox, rowNames[g], 12, Hud.Gold, bold: true);
+            GridContainer rowGrid = Grid(allBox, 7);
+            gridCells[g] = new Label[7];
+            for (int c = 0; c < 7; c++)
+            {
+                gridCells[g][c] = GridCell(rowGrid, "", 12, Hud.Cream);
+            }
+        }
+
+        verdictChanged = () =>
+        {
+            SwingVerdict.LuckNote = _cfg.SwingVerdictLuckNote;
+            bool advice = AdviceOnScreen?.Invoke() ?? true;
+            levelHelp.Text = L3("地图选择从 ", "Map choices show from ", "지도에서는 ")
+                + SwingVerdict.ShowFrom(_cfg.SwingShowLevel, true).ToString("0.#") + L3("%p 起显示。", "%p.", "%p부터 표시합니다.");
+            for (int i = 0; i < samples.Length; i++)
+            {
+                var s = samples[i];
+                string why = !_cfg.WinratePopupEnabled ? L3("全部关闭", "all off", "전체 꺼짐")
+                    : !s.Where() ? s.WhereName + L3(" 关闭", " off", " 꺼짐")
+                    : !s.Differ && advice ? L3("首选", "top pick", "1순위")
+                    : Math.Abs(s.Delta) < SwingVerdict.ShowFrom(_cfg.SwingShowLevel, s.Noun == SwingVerdict.NounMap) ? L3("低于标准", "below the level", "기준 미만")
+                    : "";
+                if (why.Length > 0)
+                {
+                    pvResult[i].Text = L3("不显示", "Not shown", "표시 안 함") + " (" + why + ")";
+                    pvResult[i].AddThemeColorOverride("font_color", SoftText);
+                    continue;
+                }
+                string verdict = _cfg.SwingVerdictStyle == 1 ? "" : SwingVerdict.Text(s.Differ, s.Mine, s.Top, s.Delta, s.Noun, vLang);
+                string num = (s.Delta < 0 ? "-" : "+") + Math.Abs(s.Delta).ToString("0.0") + "%p";
+                pvResult[i].Text = _cfg.SwingVerdictStyle == 2 && verdict.Length > 0 ? verdict : (verdict.Length > 0 ? verdict + " " : "") + num;
+                pvResult[i].AddThemeColorOverride("font_color", s.Delta < 0 ? new Color(1f, 0.55f, 0.50f) : new Color(0.60f, 0.92f, 0.62f));
+            }
+            for (int g = 0; g < 4; g++)
+            {
+                for (int c = 0; c < 7; c++)
+                {
+                    gridCells[g][c].Text = g == 0 && c < 3 && !_cfg.SwingVerdictLuckNote ? "—" : SwingVerdict.Cell(g, c, SwingVerdict.NounCombat, vLang);
+                }
+            }
+        };
+        _verdictPreview = verdictChanged;
+        _adviceShownLast = null;
         RefreshAdviceState();
-        Label vSkipNote = MakeLabel(body, L3(
-            "照推荐结束回合时不显示评语：之后的涨跌来自敌人回合和抽牌。AI 建议用药水或出牌而你结束回合时，只显示「留着药水？」「留着牌？」。",
-            "Ending the turn as advised is never graded: what follows is the enemy turn and the draw. Ending it when the AI wanted a potion or a card only says so (\"Saving the potion?\" / \"Holding the card?\").",
-            "추천대로 넘긴 턴 종료에는 평가가 뜨지 않습니다. 그 뒤의 등락은 적 턴과 뽑는 카드에서 나오기 때문입니다. AI가 포션이나 카드를 권했는데 넘긴 경우에는 평가 대신 \"포션 아끼기?\", \"카드 아끼기?\"만 표시합니다."), 12, SoftText);
-        vSkipNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        verdictChanged();
 
-        MakeLabel(body, L3("预览（固定示例）", "Preview (fixed examples)", "미리보기 (고정된 예시)"), 12, SoftText);
-        for (int i = 0; i < vPreview.Length; i++)
+        // -- 3. where it applies: swing popup and feedback window side by side --
+        AddSectionHeader(body, L3("各场合的显示与反馈", "Per Situation: Popup and Feedback", "상황별 표시와 피드백"));
+        Help(body, L3("点击顶栏的胜率数字可以打开选择反馈。", "Click the win rate in the top bar to open choice feedback.", "선택 피드백은 승률 숫자를 누르면 볼 수 있습니다."));
+        GridContainer whereGrid = Grid(body, 3);
+        MakeLabel(whereGrid, L3("选择场合", "Decision", "선택 상황"), 12, SoftText).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        MakeLabel(whereGrid, L3("画面显示", "Show popup", "화면에 표시"), 12, SoftText).CustomMinimumSize = new Vector2(130 * _scale, 0);
+        MakeLabel(whereGrid, L3("保留反馈", "Keep feedback", "피드백에 남기기"), 12, SoftText).CustomMinimumSize = new Vector2(130 * _scale, 0);
+        void WhereRow(string name, Func<bool> popGet, Action<bool> popSet, Func<bool> fbGet, Action<bool> fbSet)
         {
-            vPreview[i] = MakeLabel(body, "", 13, Hud.Cream, bold: true);
-            vPreview[i].AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            MakeLabel(whereGrid, name, 13, Hud.Cream).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            HBoxContainer a = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(96 * _scale, 0) };
+            whereGrid.AddChild(a);
+            OnOff(a, popGet, v => VerdictSet(() => popSet(v)));
+            HBoxContainer b = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(96 * _scale, 0) };
+            whereGrid.AddChild(b);
+            OnOff(b, fbGet, v => { fbSet(v); NotifyChanged(immediateSave: true); });
         }
-        Button vGridBtn = MakeButton(body, L3("查看全部评语 ▾", "Show every verdict ▾", "평가 문구 전체 보기 ▾"), 12, new Color(1f, 1f, 1f, 0.06f), new Color(Neutral, 0.60f), Hud.Cream);
-        vGridBtn.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
-        vGridBtn.Pressed += () => vGridBox.Visible = !vGridBox.Visible;
-        vGridBox.AddThemeConstantOverride("separation", (int)(4 * _scale));
-        body.AddChild(vGridBox);
-        for (int i = 0; i < vGrid.Length; i++)
-        {
-            vGrid[i] = MakeLabel(vGridBox, "", 12, i == 0 ? SoftText : Hud.Cream);
-            vGrid[i].AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        }
-        VerdictChanged();
-
-        AddSectionHeader(body, L3("选择反馈（点击胜率打开）", "Choice Feedback (click the win rate)", "선택 피드백 (승률을 누르면 열림)"));
-        HBoxContainer fbRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        fbRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
-        body.AddChild(fbRow);
-        MakeLabel(fbRow, L3("记录场合:", "Keep for:", "남길 선택:"), 12, SoftText);
-        AddTogglePill(fbRow, L3("战斗", "Combat", "전투"), () => _cfg.FeedbackCombat, v => { _cfg.FeedbackCombat = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(fbRow, L3("选牌", "Card Select", "카드 선택"), () => _cfg.FeedbackCard, v => { _cfg.FeedbackCard = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(fbRow, L3("地图", "Map", "지도"), () => _cfg.FeedbackMap, v => { _cfg.FeedbackMap = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(fbRow, L3("遗物/奖励", "Relics", "유물·보상"), () => _cfg.FeedbackRelic, v => { _cfg.FeedbackRelic = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(fbRow, L3("古神遗物", "Ancient Relics", "고대의 존재 유물"), () => _cfg.FeedbackAncient, v => { _cfg.FeedbackAncient = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(fbRow, L3("其他", "Other", "기타"), () => _cfg.FeedbackOther, v => { _cfg.FeedbackOther = v; NotifyChanged(immediateSave: true); });
-        HBoxContainer fbHistRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        fbHistRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
-        body.AddChild(fbHistRow);
+        WhereRow(L3("战斗", "Combat", "전투"), () => _cfg.WinratePopupCombat, v => _cfg.WinratePopupCombat = v, () => _cfg.FeedbackCombat, v => _cfg.FeedbackCombat = v);
+        WhereRow(L3("选牌", "Card Select", "카드 선택"), () => _cfg.WinratePopupCard, v => _cfg.WinratePopupCard = v, () => _cfg.FeedbackCard, v => _cfg.FeedbackCard = v);
+        WhereRow(L3("地图", "Map", "지도"), () => _cfg.WinratePopupMap, v => _cfg.WinratePopupMap = v, () => _cfg.FeedbackMap, v => _cfg.FeedbackMap = v);
+        WhereRow(L3("遗物/奖励", "Relics and rewards", "유물과 보상"), () => _cfg.WinratePopupRelic, v => _cfg.WinratePopupRelic = v, () => _cfg.FeedbackRelic, v => _cfg.FeedbackRelic = v);
+        WhereRow(L3("古神遗物", "Ancient relics", "고대의 존재 유물"), () => _cfg.WinratePopupAncient, v => _cfg.WinratePopupAncient = v, () => _cfg.FeedbackAncient, v => _cfg.FeedbackAncient = v);
+        WhereRow(L3("其他", "Other", "기타"), () => _cfg.WinratePopupOther, v => _cfg.WinratePopupOther = v, () => _cfg.FeedbackOther, v => _cfg.FeedbackOther = v);
+        body.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6 * _scale), MouseFilter = Control.MouseFilterEnum.Ignore });
         int[] histSteps = { 5, 10, 20, 30, 50, 100 };
-        AddCycleSelector(fbHistRow, L3("保留条数:", "Keep the last:", "보관할 피드백 수:"), histSteps.Length,
+        Selector(SettingRow(body, L3("保留的反馈条数", "Feedback entries kept", "보관할 피드백 수"), 200), histSteps.Length,
             () =>
             {
                 int best = 0;
@@ -933,15 +1035,19 @@ public sealed class SettingsPanel
                 NotifyChanged(immediateSave: true);
             },
             idx => L3(histSteps[idx] + " 条", histSteps[idx].ToString(), histSteps[idx] + "개"));
-        AddSectionHeader(body, L3("选择记录文件", "Choice Record File", "내 선택 기록 (파일)"));
-        HBoxContainer choiceRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+
+        // -- 4. record file --
+        AddSectionHeader(body, L3("选择记录文件", "Choice Record File", "내 선택 기록"));
+        OnOff(SettingRow(body, L3("把我的选择保存到文件", "Save my choices to a file", "내 선택을 파일로 저장"), 96),
+            () => _cfg.ChoiceLogEnabled, v => { _cfg.ChoiceLogEnabled = v; NotifyChanged(immediateSave: true); });
+        HBoxContainer choiceRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         choiceRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
         body.AddChild(choiceRow);
-        AddTogglePill(choiceRow, L3("记录手动选择", "Record My Choices", "내 선택 기록"), () => _cfg.ChoiceLogEnabled, v => { _cfg.ChoiceLogEnabled = v; NotifyChanged(immediateSave: true); });
+        Label choiceStatsLabel = MakeLabel(choiceRow, "", 12, SoftText);
+        choiceStatsLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        choiceStatsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         Button choiceFolderBtn = MakeButton(choiceRow, L3("打开记录文件夹", "Open Record Folder", "기록 폴더 열기"), 12, new Color(1f, 1f, 1f, 0.06f), new Color(Neutral, 0.60f), Hud.Cream);
         choiceFolderBtn.Pressed += () => OpenChoiceFolder?.Invoke();
-        Label choiceStatsLabel = MakeLabel(body, "", 12, SoftText);
-        choiceStatsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _refreshers.Add(() => choiceStatsLabel.Text = ChoiceStats?.Invoke() ?? "");
 
         // ---- Hotkeys (click a button, then press the new key) ----
@@ -2199,18 +2305,16 @@ public sealed class SettingsPanel
             return;
         }
         bool shown = AdviceOnScreen?.Invoke() ?? true;
-        string text = shown
-            ? L3("当前：AI 推荐显示中 → 选了首选不显示评语（照着选是理所当然的），只评与 AI 不同的选择。",
-                 "Now: AI advice is on screen → its top pick is not graded (following it is expected); only picks that differ are.",
-                 "지금: AI 추천이 화면에 보이는 중 → 1순위를 고른 선택에는 평가가 뜨지 않습니다(보고 고른 것이라 당연한 선택). AI와 다른 선택만 평가합니다.")
-            : L3("当前：AI 推荐已隐藏 → 自己选中首选时也会显示评语。",
-                 "Now: AI advice is hidden → finding its top pick on your own is graded too.",
-                 "지금: AI 추천을 숨긴 상태 → 스스로 1순위를 찾아낸 선택에도 평가가 뜹니다.");
-        if (_adviceStateLabel.Text != text)
+        if (_adviceShownLast == shown)
         {
-            _adviceStateLabel.Text = text;
-            _adviceStateLabel.AddThemeColorOverride("font_color", shown ? SoftText : Hud.Good);
+            return;
         }
+        _adviceShownLast = shown;
+        _adviceStateLabel.Text = shown
+            ? L3("AI 推荐显示中：选了首选不显示评语。", "AI advice on screen: its top pick is not graded.", "AI 추천 표시 중: 1순위를 고르면 평가가 뜨지 않습니다.")
+            : L3("AI 推荐已隐藏：自己选中首选也会显示评语。", "AI advice hidden: finding its top pick yourself is graded too.", "AI 추천 숨김: 스스로 1순위를 찾아도 평가가 뜹니다.");
+        _adviceStateLabel.AddThemeColorOverride("font_color", shown ? Hud.Gold : Hud.Good);
+        _verdictPreview?.Invoke();
     }
 
     private void NotifyChanged(bool immediateSave)
