@@ -16,13 +16,13 @@ public static class SwingVerdict
     // Option from settings; one shared copy so the popup, the feedback window and the settings preview agree.
     public static bool LuckNote = true;
 
-    // where a swing starts to count as small / clear / big, in percentage points (map choices use half)
+    // where a swing starts to count as small / clear / big, in percentage points
     private static readonly double[] Steps = { 0.5, 2.0, 5.0 };
 
-    public static double[] StepsFor(bool map) => map ? new[] { Steps[0] / 2, Steps[1] / 2, Steps[2] / 2 } : Steps;
+    // a map choice is shown from half the swing of other decisions; how it is graded does not change
 
     /// <summary>Smallest swing that is shown at a level: 0 small swings too, 1 clear swings, 2 big swings only.</summary>
-    public static double ShowFrom(int level, bool map) => StepsFor(map)[Math.Clamp(level, 0, 2)];
+    public static double ShowFrom(int level, bool map) => Steps[Math.Clamp(level, 0, 2)] * (map ? 0.5 : 1.0);
 
     /// <summary>0 same as the top pick, 1 close to it, 2 clearly below it, 3 barely considered.</summary>
     public static int Gap(bool differed, double? myProb, double? topProb)
@@ -39,11 +39,10 @@ public static class SwingVerdict
     }
 
     /// <summary>0..6 = big drop, drop, small drop, flat, small rise, rise, big rise (percentage points).</summary>
-    /// <remarks>Map choices get half the steps of other decisions, so a route's swing is shown and graded sooner.</remarks>
-    public static int Swing(double deltaPp, bool map = false)
+    public static int Swing(double deltaPp)
     {
         double a = Math.Abs(deltaPp);
-        double[] s = StepsFor(map);
+        double[] s = Steps;
         int step = a >= s[2] ? 3 : a >= s[1] ? 2 : a >= s[0] ? 1 : 0;
         return 3 + (deltaPp < 0 ? -step : step);
     }
@@ -51,7 +50,7 @@ public static class SwingVerdict
     public static string Text(bool differed, double? myProb, double? topProb, double deltaPp, int noun, int lang)
     {
         lang = Math.Clamp(lang, 0, 2);
-        int swing = Swing(deltaPp, noun == NounMap);
+        int swing = Swing(deltaPp);
         int gap = Gap(differed, myProb, topProb);
         if (gap == 0 && swing < 3 && !LuckNote)
         {
