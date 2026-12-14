@@ -1,0 +1,116 @@
+using System;
+
+namespace SpireAdvisor.Ui;
+
+/// <summary>
+/// One-line verdict on a decision the player just made, shown in front of the win-rate swing. Two axes pick the
+/// cell: how far the pick was from the advisor's top choice, and how the estimated win rate moved right after.
+/// The noun follows the kind of decision, and a short note is added for clear swings in a lopsided run.
+/// Pure text logic (no engine types) so it can be exercised outside the game.
+/// </summary>
+public static class SwingVerdict
+{
+    public const int NounCombat = 0, NounPick = 1, NounMap = 2, NounRelic = 3, NounOther = 4;
+    public const int LangZh = 0, LangEn = 1, LangKo = 2;
+
+    /// <summary>0 same as the top pick, 1 close to it, 2 clearly below it, 3 barely considered.</summary>
+    public static int Gap(bool differed, double? myProb, double? topProb)
+    {
+        if (!differed)
+        {
+            return 0;
+        }
+        double mine = myProb ?? 0.0, top = topProb ?? 0.0;
+        double ratio = top > 1e-9 ? mine / top : mine;
+        return ratio >= 0.60 ? 1 : ratio >= 0.15 ? 2 : 3;
+    }
+
+    /// <summary>0..6 = big drop, drop, small drop, flat, small rise, rise, big rise (percentage points).</summary>
+    public static int Swing(double deltaPp)
+    {
+        double a = Math.Abs(deltaPp);
+        int step = a >= 5.0 ? 3 : a >= 2.0 ? 2 : a >= 0.5 ? 1 : 0;
+        return 3 + (deltaPp < 0 ? -step : step);
+    }
+
+    public static string Text(bool differed, double? myProb, double? topProb, double deltaPp, int noun, double? pwinBefore, int lang)
+    {
+        lang = Math.Clamp(lang, 0, 2);
+        int swing = Swing(deltaPp);
+        string text = Cells[Gap(differed, myProb, topProb)][swing][lang].Replace("{n}", Nouns[Math.Clamp(noun, 0, Nouns.Length - 1)][lang]);
+        if (pwinBefore.HasValue && (swing <= 1 || swing >= 5))
+        {
+            bool up = swing >= 5;
+            int ctx = pwinBefore.Value < 0.25 ? (up ? 0 : 1) : pwinBefore.Value > 0.75 ? (up ? 2 : 3) : -1;
+            if (ctx >= 0)
+            {
+                text += " (" + Context[ctx][lang] + ")";
+            }
+        }
+        return text;
+    }
+
+    // each entry: zh, en, ko
+    private static readonly string[][] Nouns =
+    {
+        new[] { "出招", "play", "수" }, // combat
+        new[] { "选牌", "pick", "카드" }, // pick
+        new[] { "路线", "route", "경로" }, // map
+        new[] { "选择", "pick", "보상" }, // relic
+        new[] { "选择", "choice", "선택" }, // other
+    };
+
+    // [gap][swing]: swing runs from big drop to big rise
+    private static readonly string[][][] Cells =
+    {
+        new[] // same
+        {
+            new[] { "最优，大不运", "Best, brutal luck", "최선, 지독한 불운" }, // down3
+            new[] { "最优，运差", "Best, tough break", "최선, 아쉬운 운" }, // down2
+            new[] { "最优，欠运", "Best, slightly unlucky", "최선, 살짝 불운" }, // down1
+            new[] { "最优{n}", "Best {n}", "최선의 {n}" }, // flat
+            new[] { "不错的{n}！", "Good {n}!", "좋은 {n}!" }, // up1
+            new[] { "绝佳{n}！", "Excellent {n}!", "탁월한 {n}!" }, // up2
+            new[] { "完美{n}！", "Perfect {n}!", "완벽한 {n}!" }, // up3
+        },
+        new[] // close
+        {
+            new[] { "代价不小？", "Costly alternative?", "꽤 아쉬운 {n}?" }, // down3
+            new[] { "稍有偏差？", "Small misstep?", "조금 아쉬운 {n}?" }, // down2
+            new[] { "略有遗憾？", "Slight setback?", "살짝 아쉬운 결과?" }, // down1
+            new[] { "不分伯仲", "Equally viable", "대등한 {n}" }, // flat
+            new[] { "好{n}！", "Nice {n}!", "괜찮은 {n}!" }, // up1
+            new[] { "漂亮的{n}！", "Great {n}!", "멋진 {n}!" }, // up2
+            new[] { "精彩绝伦！", "Brilliant {n}!", "눈부신 {n}!" }, // up3
+        },
+        new[] // apart
+        {
+            new[] { "重大失误？", "Costly mistake?", "뼈아픈 실수?" }, // down3
+            new[] { "有些冒进？", "Risky {n}?", "무리한 {n}?" }, // down2
+            new[] { "不够精准？", "Inaccurate {n}?", "부정확한 {n}?" }, // down1
+            new[] { "另辟蹊径", "Unusual {n}", "색다른 {n}" }, // flat
+            new[] { "意外小赚！", "Surprise gain!", "의외의 소득!" }, // up1
+            new[] { "奇招奏效！", "Unexpected success!", "의외의 한 수 적중!" }, // up2
+            new[] { "出奇制胜！", "Stunning surprise!", "예상을 뒤엎은 묘수!" }, // up3
+        },
+        new[] // against
+        {
+            new[] { "致命失误？", "Major blunder?", "치명적인 실수?" }, // down3
+            new[] { "冒险过头？", "Reckless gamble?", "지나친 모험?" }, // down2
+            new[] { "过于冒险？", "Dubious {n}?", "위태로운 {n}?" }, // down1
+            new[] { "大胆一搏", "Bold gamble", "과감한 모험" }, // flat
+            new[] { "AI漏算了！", "AI missed that!", "AI도 놓친 이득!" }, // up1
+            new[] { "胜过AI！", "Outplayed the AI!", "AI를 앞선 묘수!" }, // up2
+            new[] { "神之一手！", "Genius! AI stumped!", "AI도 놓친 신의 수!" }, // up3
+        },
+    };
+
+    // low win rate and rising, low and falling, high and rising, high and falling
+    private static readonly string[][] Context =
+    {
+        new[] { "有望扳回", "Comeback possible", "반격의 기회" },
+        new[] { "局势更难", "Tougher odds", "더 험난한 판세" },
+        new[] { "优势扩大", "Lead extended", "우세 확대" },
+        new[] { "仍有余地", "Still ahead", "아직 여유" },
+    };
+}

@@ -19,6 +19,7 @@ public sealed class FeedbackOption
 public sealed class FeedbackEntry
 {
     public string Kind = "";
+    public int VerdictNoun = SwingVerdict.NounOther;
     public int Act;
     public int Floor;
     public bool ByAi;
@@ -244,6 +245,12 @@ public sealed class FeedbackPanel
             {
                 double d = (e.PwinAfter.Value - e.PwinBefore.Value) * 100;
                 parts.Add(L3("胜率 ", "Win rate ", "승률 ") + before + " → " + (e.PwinAfter.Value * 100).ToString("0.0") + "% (" + (d >= 0 ? "+" : "") + d.ToString("0.0") + "%p)");
+                if (!e.ByAi && chosen != null && top != null)
+                {
+                    bool differed = !ReferenceEquals(chosen, top) && chosen.Label != top.Label;
+                    parts.Insert(0, SwingVerdict.Text(differed, chosen.Prob, top.Prob, d, e.VerdictNoun, e.PwinBefore,
+                        Labels.Chinese ? SwingVerdict.LangZh : Labels.Korean ? SwingVerdict.LangKo : SwingVerdict.LangEn));
+                }
             }
             else
             {

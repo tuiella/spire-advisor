@@ -49,6 +49,7 @@ public sealed class AdvisorLoop : IDisposable
     private bool _lastChoiceDiffered;
     private bool _lastChoiceMine;
     private double? _lastChoiceProb;
+    private double? _lastChoiceTopProb;
     private DecisionKind _lastChoiceKind;
 
     /// <summary>
@@ -82,28 +83,22 @@ public sealed class AdvisorLoop : IDisposable
         _lastChoiceKind == DecisionKind.Combat && _lastChoiceDiffered && (_lastChoiceProb ?? 0.0) < 0.10;
 
     /// <summary>Short verdict shown in front of the swing number, based on how the player's pick compares with the AI's.</summary>
-    private string SwingVerdict()
+    private string SwingVerdictText(double deltaPp) =>
+        SwingVerdict.Text(_lastChoiceDiffered, _lastChoiceProb, _lastChoiceTopProb, deltaPp,
+            VerdictNoun(_lastChoiceKind, _lastChoiceAncient), _runPwin, VerdictLang());
+
+    private static int VerdictLang() =>
+        Labels.Chinese ? SwingVerdict.LangZh : Labels.Korean ? SwingVerdict.LangKo : SwingVerdict.LangEn;
+
+    private static int VerdictNoun(DecisionKind kind, bool relicOffer) => kind switch
     {
-        if (!_lastChoiceDiffered)
-        {
-            return Labels.Chinese ? "最佳选择!" : Labels.Ko("Best pick!", "최선의 선택!");
-        }
-        double p = (_lastChoiceProb ?? 0.0) * 100.0;
-        string inaccurate = Labels.Chinese ? "不准确的一手?" : Labels.Ko("Inaccurate?", "부정확한 수?");
-        if (InaccurateCombatMove())
-        {
-            return inaccurate;
-        }
-        if (p >= 10.0)
-        {
-            return Labels.Chinese ? "妙手?" : Labels.Ko("Brilliant?", "묘수?");
-        }
-        if (p >= 1.0)
-        {
-            return Labels.Chinese ? "失误?" : Labels.Ko("Mistake?", "잘못된 선택?");
-        }
-        return inaccurate;
-    }
+        DecisionKind.Combat => SwingVerdict.NounCombat,
+        DecisionKind.CardReward or DecisionKind.Bundle => SwingVerdict.NounPick,
+        DecisionKind.Map => SwingVerdict.NounMap,
+        DecisionKind.Reward or DecisionKind.Treasure => SwingVerdict.NounRelic,
+        DecisionKind.Event when relicOffer => SwingVerdict.NounRelic,
+        _ => SwingVerdict.NounOther,
+    };
 
     /// <summary>Called by AutoPlay right before it clicks, so the choice record only counts the player's own decisions.</summary>
     public void NoteAiAction() => _aiActed = true;
@@ -1606,6 +1601,7 @@ public sealed class AdvisorLoop : IDisposable
         _lastChoiceDiffered = false;
         _lastChoiceMine = false;
         _lastChoiceProb = null;
+        _lastChoiceTopProb = null;
         try
         {
             if (!_aiActed && WasRealChoice() && action >= 0 && action < _askedLabels.Count && _askedReply?["actions"] is JsonArray topActs && topActs.Count > 0)
@@ -1622,6 +1618,7 @@ public sealed class AdvisorLoop : IDisposable
                     }
                 }
                 int top = (int)topActs[0]!["row"]!;
+                _lastChoiceTopProb = Num(topActs[0]!["prob"]);
                 _lastChoiceDiffered = top >= 0 && top < _askedLabels.Count && top != action
                     && !string.Equals(_askedLabels[top], _askedLabels[action], StringComparison.Ordinal);
             }
@@ -1792,6 +1789,7 @@ public sealed class AdvisorLoop : IDisposable
         FeedbackEntry entry = new FeedbackEntry
         {
             Kind = Labels.Kind(_askedKind),
+            VerdictNoun = VerdictNoun(_askedKind, _askedKind == DecisionKind.Event && AskedRelicOffer()),
             Act = _askedAct,
             Floor = _askedFloor,
             ByAi = _aiActed,
@@ -2552,7 +2550,7 @@ public sealed class AdvisorLoop : IDisposable
                     double deltaPp = (pwin.Value - _runPwin.Value) * 100.0;
                     if (Math.Abs(deltaPp) >= Math.Max(0.1, _cfg.WinratePopupMinPp) || InaccurateCombatMove())
                     {
-                        _winPopup.Show(deltaPp, _topBarWinRate.PopupAnchor, SwingVerdict());
+                        _winPopup.Show(deltaPp, _topBarWinRate.PopupAnchor, SwingVerdictText(deltaPp));
                         _topBarWinRate.Flash(deltaPp < 0);
                     }
                 }
