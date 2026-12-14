@@ -16,10 +16,10 @@ public static class SwingVerdict
     // Option from settings; one shared copy so the popup, the feedback window and the settings preview agree.
     public static bool LuckNote = true;
 
-    // where a swing starts to count as small / clear / big, in percentage points (map choices use double)
+    // where a swing starts to count as small / clear / big, in percentage points (map choices use half)
     private static readonly double[] Steps = { 0.5, 2.0, 5.0 };
 
-    public static double[] StepsFor(bool map) => map ? new[] { Steps[0] * 2, Steps[1] * 2, Steps[2] * 2 } : Steps;
+    public static double[] StepsFor(bool map) => map ? new[] { Steps[0] / 2, Steps[1] / 2, Steps[2] / 2 } : Steps;
 
     /// <summary>Smallest swing that is shown at a level: 0 small swings too, 1 clear swings, 2 big swings only.</summary>
     public static double ShowFrom(int level, bool map) => StepsFor(map)[Math.Clamp(level, 0, 2)];
@@ -39,7 +39,7 @@ public static class SwingVerdict
     }
 
     /// <summary>0..6 = big drop, drop, small drop, flat, small rise, rise, big rise (percentage points).</summary>
-    /// <remarks>Map choices move the estimate about twice as much as other decisions, so they get wider steps.</remarks>
+    /// <remarks>Map choices get half the steps of other decisions, so a route's swing is shown and graded sooner.</remarks>
     public static int Swing(double deltaPp, bool map = false)
     {
         double a = Math.Abs(deltaPp);

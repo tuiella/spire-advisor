@@ -111,7 +111,7 @@ public sealed class Config
     [JsonPropertyName("swing_verdict_style")] public int SwingVerdictStyle { get; set; } = 0;
     [JsonPropertyName("swing_verdict_luck_note")] public bool SwingVerdictLuckNote { get; set; } = true;
     // Which swings are shown: 0 small ones too (0.5%p), 1 clear ones (2%p), 2 big ones only (5%p); map choices use double.
-    [JsonPropertyName("swing_show_level")] public int SwingShowLevel { get; set; } = 0;
+    [JsonPropertyName("swing_show_level")] public int SwingShowLevel { get; set; } = 1;
     // Hotkey layout version: 2 = Full Auto F3 / Auto Combat F4 / Manual Combat F5 / Custom unbound / Assist F2.
     [JsonPropertyName("key_layout")] public int KeyLayout { get; set; } = 0;
     // Which of the player's decisions are kept for the Feedback window.

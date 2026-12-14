@@ -838,7 +838,7 @@ public sealed class SettingsPanel
             return g;
         }
 
-        Label[] pvResult = new Label[3];
+        Label[] pvResult = new Label[5];
         Label levelHelp = null!;
         Label[][] gridCells = new Label[4][];
         Action verdictChanged = () => { };
@@ -884,10 +884,14 @@ public sealed class SettingsPanel
         {
             (L3("选牌：AI 明显看低的牌，下跌 3.1%p", "Card reward: a pick the AI rated clearly lower, -3.1%p", "카드 선택: AI가 뚜렷이 낮게 본 카드, 3.1%p 하락"),
                 () => _cfg.WinratePopupCard, L3("选牌", "Card Select", "카드 선택"), true, 0.05, 0.90, -3.1, SwingVerdict.NounPick),
-            (L3("地图：不是首选的路线，上涨 3.1%p", "Map: not the top route, +3.1%p", "지도: 1순위가 아닌 길, 3.1%p 상승"),
-                () => _cfg.WinratePopupMap, L3("地图", "Map", "지도"), true, 0.30, 0.60, 3.1, SwingVerdict.NounMap),
+            (L3("地图：不是首选的路线，上涨 1.5%p", "Map: not the top route, +1.5%p", "지도: 1순위가 아닌 길, 1.5%p 상승"),
+                () => _cfg.WinratePopupMap, L3("地图", "Map", "지도"), true, 0.30, 0.60, 1.5, SwingVerdict.NounMap),
             (L3("战斗：选了首选，下跌 6%p", "Combat: the top pick, -6%p", "전투: 1순위 선택, 6%p 하락"),
                 () => _cfg.WinratePopupCombat, L3("战斗", "Combat", "전투"), false, 0.90, 0.90, -6.0, SwingVerdict.NounCombat),
+            (L3("战斗：AI 几乎没考虑的出招，下跌 7.2%p", "Combat: a move the AI barely considered, -7.2%p", "전투: AI가 거의 안 본 수, 7.2%p 하락"),
+                () => _cfg.WinratePopupCombat, L3("战斗", "Combat", "전투"), true, 0.005, 0.90, -7.2, SwingVerdict.NounCombat),
+            (L3("选牌：与首选接近的牌，上涨 5.5%p", "Card reward: a pick close to the top one, +5.5%p", "카드 선택: 1순위와 근소한 차이의 카드, 5.5%p 상승"),
+                () => _cfg.WinratePopupCard, L3("选牌", "Card Select", "카드 선택"), true, 0.30, 0.50, 5.5, SwingVerdict.NounPick),
         };
         for (int i = 0; i < samples.Length; i++)
         {
@@ -961,7 +965,7 @@ public sealed class SettingsPanel
             SwingVerdict.LuckNote = _cfg.SwingVerdictLuckNote;
             bool advice = AdviceOnScreen?.Invoke() ?? true;
             levelHelp.Text = L3("地图选择从 ", "Map choices show from ", "지도에서는 ")
-                + SwingVerdict.ShowFrom(_cfg.SwingShowLevel, true).ToString("0.#") + L3("%p 起显示。", "%p.", "%p부터 표시합니다.");
+                + SwingVerdict.ShowFrom(_cfg.SwingShowLevel, true).ToString("0.##") + L3("%p 起显示。", "%p.", "%p부터 표시합니다.");
             for (int i = 0; i < samples.Length; i++)
             {
                 var s = samples[i];
