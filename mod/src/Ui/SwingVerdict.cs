@@ -71,8 +71,8 @@ public static class SwingVerdict
 
     private static readonly string[][] Passed =
     {
-        new[] { "未使用推荐药水", "Suggested potion unused", "추천 포션 미사용" },
-        new[] { "未打出推荐牌", "Suggested card unplayed", "추천 카드 미사용" },
+        new[] { "留着药水？", "Saving the potion?", "포션 아끼기?" },
+        new[] { "留着牌？", "Holding the card?", "카드 아끼기?" },
     };
 
     /// <summary>The seven verdicts of one row (big drop .. big rise), for the settings preview.</summary>

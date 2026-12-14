@@ -879,9 +879,9 @@ public sealed class SettingsPanel
         _adviceStateLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         RefreshAdviceState();
         Label vSkipNote = MakeLabel(body, L3(
-            "照推荐结束回合时不显示评语：之后的涨跌来自敌人回合和抽牌。AI 建议用药水或出牌而你结束回合时，只显示「未使用推荐药水」「未打出推荐牌」。",
-            "Ending the turn as advised is never graded: what follows is the enemy turn and the draw. Ending it when the AI wanted a potion or a card only says so (\"Suggested potion unused\" / \"Suggested card unplayed\").",
-            "추천대로 넘긴 턴 종료에는 평가가 뜨지 않습니다. 그 뒤의 등락은 적 턴과 뽑는 카드에서 나오기 때문입니다. AI가 포션이나 카드를 권했는데 넘긴 경우에는 평가 대신 \"추천 포션 미사용\", \"추천 카드 미사용\"만 표시합니다."), 12, SoftText);
+            "照推荐结束回合时不显示评语：之后的涨跌来自敌人回合和抽牌。AI 建议用药水或出牌而你结束回合时，只显示「留着药水？」「留着牌？」。",
+            "Ending the turn as advised is never graded: what follows is the enemy turn and the draw. Ending it when the AI wanted a potion or a card only says so (\"Saving the potion?\" / \"Holding the card?\").",
+            "추천대로 넘긴 턴 종료에는 평가가 뜨지 않습니다. 그 뒤의 등락은 적 턴과 뽑는 카드에서 나오기 때문입니다. AI가 포션이나 카드를 권했는데 넘긴 경우에는 평가 대신 \"포션 아끼기?\", \"카드 아끼기?\"만 표시합니다."), 12, SoftText);
         vSkipNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 
         MakeLabel(body, L3("预览（固定示例）", "Preview (fixed examples)", "미리보기 (고정된 예시)"), 12, SoftText);
