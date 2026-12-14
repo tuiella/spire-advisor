@@ -796,7 +796,7 @@ public sealed class Hud
         }
     }
 
-    public void SetModel(string text) => _model.Text = text;
+    public void SetModel(string text) => SetModel(text, text);
 
     /// <summary>Short model line in the header; the full name (with step and protocol) as its tooltip.</summary>
     public void SetModel(string text, string tooltip)
@@ -807,7 +807,15 @@ public sealed class Hud
 
     public void Dispose()
     {
-        try { _layer.QueueFree(); } catch { }
+        try
+        {
+            if (GodotObject.IsInstanceValid(_layer))
+            {
+                _layer.GetParent()?.RemoveChild(_layer);
+                _layer.QueueFree();
+            }
+        }
+        catch { }
     }
 
     public void SetWarning(string? text, bool severe = false)

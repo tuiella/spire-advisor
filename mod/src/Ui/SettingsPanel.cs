@@ -544,7 +544,19 @@ public sealed class SettingsPanel
 
     public void Dispose()
     {
-        try { _layer.QueueFree(); } catch { }
+        // Save what is pending and give Esc and the input block back to the game before the panel goes away.
+        // Game v0.111.1 never drops a blocking screen on its own: leaving one behind kills its keyboard hotkeys.
+        try { FlushSaveNow(); } catch { }
+        try { UnbindEscAll(); } catch { }
+        try
+        {
+            if (GodotObject.IsInstanceValid(_layer))
+            {
+                _layer.GetParent()?.RemoveChild(_layer);
+                _layer.QueueFree();
+            }
+        }
+        catch { }
     }
 
     public SettingsPanel(

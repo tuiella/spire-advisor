@@ -17,14 +17,15 @@
     <DebugType>portable</DebugType>
     <NoWarn>$(NoWarn);CS8632;CS0618;CS0436;CS1998;MSB3277;MSB3243</NoWarn>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <!-- Sts2Target: 114 (beta branch, default) or 111 (stable branch v0.111.1). The 111 build defines STS2_V111 and
-         compiles against refs111/. DualImpl=true names the output SpireAdvisor.Impl so loader/ can pick one at runtime. -->
-    <Sts2Target Condition="'$(Sts2Target)' == ''">114</Sts2Target>
+    <!-- Sts2Target: 115 (beta branch v0.115.0, default), 111 (stable branch v0.111.1) or 114 (old beta v0.114.0).
+         115 defines STS2_V115 and compiles against refs115/ when that is filled, otherwise refs/. 111 defines
+         STS2_V111 and compiles against refs111/. 114 compiles against refs/. DualImpl=true names the output SpireAdvisor.Impl so loader/ can pick one at runtime. -->
+    <Sts2Target Condition="'$(Sts2Target)' == ''">115</Sts2Target>
     <DefineConstants Condition="'$(Sts2Target)' == '111'">$(DefineConstants);STS2_V111</DefineConstants>
     <DefineConstants Condition="'$(Sts2Target)' == '115'">$(DefineConstants);STS2_V115</DefineConstants>
     <AssemblyName Condition="'$(DualImpl)' == 'true'">SpireAdvisor.Impl</AssemblyName>
     <Sts2RefsDir Condition="'$(Sts2RefsDir)' == '' And '$(Sts2Target)' == '111'">refs111</Sts2RefsDir>
-    <Sts2RefsDir Condition="'$(Sts2RefsDir)' == '' And '$(Sts2Target)' == '115'">refs115</Sts2RefsDir>
+    <Sts2RefsDir Condition="'$(Sts2RefsDir)' == '' And '$(Sts2Target)' == '115' And Exists('refs115/sts2.publicized.dll')">refs115</Sts2RefsDir>
     <Sts2RefsDir Condition="'$(Sts2RefsDir)' == ''">refs</Sts2RefsDir>
   </PropertyGroup>
   <ItemGroup>
