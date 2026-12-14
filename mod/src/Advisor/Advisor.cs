@@ -50,6 +50,7 @@ public sealed class AdvisorLoop : IDisposable
     private bool _lastChoiceMine;
     private double? _lastChoiceProb;
     private double? _lastChoiceTopProb;
+    private bool _lastChoiceEndTurn;
     private DecisionKind _lastChoiceKind;
 
     /// <summary>
@@ -1608,6 +1609,7 @@ public sealed class AdvisorLoop : IDisposable
             {
                 _lastChoiceMine = true;
                 _lastChoiceKind = _askedKind;
+                _lastChoiceEndTurn = action < _asked.Count && _asked[action].Verb == Verb.EndTurn;
                 _lastChoiceAncient = _askedKind == DecisionKind.Event && AskedRelicOffer();
                 foreach (JsonNode? n in topActs)
                 {
@@ -1790,6 +1792,7 @@ public sealed class AdvisorLoop : IDisposable
         {
             Kind = Labels.Kind(_askedKind),
             VerdictNoun = VerdictNoun(_askedKind, _askedKind == DecisionKind.Event && AskedRelicOffer()),
+            EndTurn = action < _asked.Count && _asked[action].Verb == Verb.EndTurn,
             Act = _askedAct,
             Floor = _askedFloor,
             ByAi = _aiActed,
@@ -2545,7 +2548,9 @@ public sealed class AdvisorLoop : IDisposable
                     DecisionKind.Event when _lastChoiceAncient => _cfg.WinratePopupAncient || _cfg.WinratePopupOther,
                     _ => _cfg.WinratePopupOther,
                 };
-                if (_runPwin.HasValue && _cfg.WinratePopupEnabled && popupHere && (!_cfg.WinratePopupOnlyWhenDiffer || _lastChoiceDiffered))
+                // Ending the turn as advised is not a pick to grade: what moves the estimate next is the enemy turn and the draw.
+                bool gradable = _lastChoiceDiffered || !_lastChoiceEndTurn;
+                if (_runPwin.HasValue && _cfg.WinratePopupEnabled && popupHere && gradable && (!_cfg.WinratePopupOnlyWhenDiffer || _lastChoiceDiffered))
                 {
                     double deltaPp = (pwin.Value - _runPwin.Value) * 100.0;
                     if (Math.Abs(deltaPp) >= Math.Max(0.1, _cfg.WinratePopupMinPp) || InaccurateCombatMove())

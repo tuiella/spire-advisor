@@ -20,6 +20,7 @@ public sealed class FeedbackEntry
 {
     public string Kind = "";
     public int VerdictNoun = SwingVerdict.NounOther;
+    public bool EndTurn;
     public int Act;
     public int Floor;
     public bool ByAi;
@@ -248,7 +249,8 @@ public sealed class FeedbackPanel
                 if (!e.ByAi && chosen != null && top != null)
                 {
                     bool differed = !ReferenceEquals(chosen, top) && chosen.Label != top.Label;
-                    parts.Insert(0, SwingVerdict.Text(differed, chosen.Prob, top.Prob, d, e.VerdictNoun, e.PwinBefore,
+                    // ending the turn as advised is not graded (see Advisor)
+                    if (differed || !e.EndTurn) parts.Insert(0, SwingVerdict.Text(differed, chosen.Prob, top.Prob, d, e.VerdictNoun, e.PwinBefore,
                         Labels.Chinese ? SwingVerdict.LangZh : Labels.Korean ? SwingVerdict.LangKo : SwingVerdict.LangEn));
                 }
             }
