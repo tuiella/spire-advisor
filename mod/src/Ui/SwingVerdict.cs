@@ -13,24 +13,16 @@ public static class SwingVerdict
     public const int NounCombat = 0, NounPick = 1, NounMap = 2, NounRelic = 3, NounOther = 4;
     public const int LangZh = 0, LangEn = 1, LangKo = 2;
 
-    // Options from settings; one shared copy so the popup, the feedback window and the settings preview agree.
-    public static int Sensitivity = 1;
+    // Option from settings; one shared copy so the popup, the feedback window and the settings preview agree.
     public static bool LuckNote = true;
 
-    public static void Apply(int sensitivity, bool luckNote)
-    {
-        Sensitivity = Math.Clamp(sensitivity, 0, 2);
-        LuckNote = luckNote;
-    }
+    // where a swing starts to count as small / clear / big, in percentage points (map choices use double)
+    private static readonly double[] Steps = { 0.5, 2.0, 5.0 };
 
-    // swing steps in percentage points per sensitivity: lenient, normal, strict (map choices use double)
-    private static readonly double[][] Steps = { new[] { 1.0, 3.0, 8.0 }, new[] { 0.5, 2.0, 5.0 }, new[] { 0.3, 1.0, 3.0 } };
+    public static double[] StepsFor(bool map) => map ? new[] { Steps[0] * 2, Steps[1] * 2, Steps[2] * 2 } : Steps;
 
-    public static double[] StepsFor(bool map)
-    {
-        double[] s = Steps[Math.Clamp(Sensitivity, 0, 2)];
-        return map ? new[] { s[0] * 2, s[1] * 2, s[2] * 2 } : s;
-    }
+    /// <summary>Smallest swing that is shown at a level: 0 small swings too, 1 clear swings, 2 big swings only.</summary>
+    public static double ShowFrom(int level, bool map) => StepsFor(map)[Math.Clamp(level, 0, 2)];
 
     /// <summary>0 same as the top pick, 1 close to it, 2 clearly below it, 3 barely considered.</summary>
     public static int Gap(bool differed, double? myProb, double? topProb)

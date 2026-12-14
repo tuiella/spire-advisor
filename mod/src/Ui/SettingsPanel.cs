@@ -787,23 +787,6 @@ public sealed class SettingsPanel
         swingRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
         body.AddChild(swingRow);
         AddTogglePill(swingRow, L3("胜率涨跌飘字", "Win-Rate Swing Numbers", "승률 등락 표시"), () => _cfg.WinratePopupEnabled, v => { _cfg.WinratePopupEnabled = v; NotifyChanged(immediateSave: true); });
-        double[] swingSteps = { 0.1, 0.2, 0.3, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0, 20.0 };
-        AddCycleSelector(swingRow, L3("显示阈值:", "Show from:", "표시 기준(역치):"), swingSteps.Length,
-            () =>
-            {
-                int best = 0;
-                for (int i = 1; i < swingSteps.Length; i++)
-                {
-                    if (Math.Abs(swingSteps[i] - _cfg.WinratePopupMinPp) < Math.Abs(swingSteps[best] - _cfg.WinratePopupMinPp)) best = i;
-                }
-                return best;
-            },
-            idx =>
-            {
-                _cfg.WinratePopupMinPp = swingSteps[idx];
-                NotifyChanged(immediateSave: true);
-            },
-            idx => swingSteps[idx].ToString("0.#") + "%p");
         HBoxContainer swingWhereRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         swingWhereRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
         body.AddChild(swingWhereRow);
@@ -822,7 +805,7 @@ public sealed class SettingsPanel
         VBoxContainer vGridBox = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         void VerdictChanged()
         {
-            SwingVerdict.Apply(_cfg.SwingVerdictSensitivity, _cfg.SwingVerdictLuckNote);
+            SwingVerdict.LuckNote = _cfg.SwingVerdictLuckNote;
             // three fixed sample decisions: (differed, my %, top %, swing, noun, win rate before)
             (string Zh, string En, string Ko, bool Differ, double Mine, double Top, double Delta, int Noun, double Before)[] samples =
             {
@@ -836,8 +819,10 @@ public sealed class SettingsPanel
                 string verdict = _cfg.SwingVerdictStyle == 1 ? "" : SwingVerdict.Text(s.Differ, s.Mine, s.Top, s.Delta, s.Noun, vLang);
                 string num = (s.Delta < 0 ? "-" : "+") + Math.Abs(s.Delta).ToString("0.0") + "%p";
                 string shown = _cfg.SwingVerdictStyle == 2 && verdict.Length > 0 ? verdict : (verdict.Length > 0 ? verdict + " " : "") + num;
-                vPreview[i].Text = L3(s.Zh, s.En, s.Ko) + " " + num + "  →  " + shown;
-                vPreview[i].AddThemeColorOverride("font_color", s.Delta < 0 ? new Color(1f, 0.55f, 0.50f) : new Color(0.60f, 0.92f, 0.62f));
+                bool hidden = Math.Abs(s.Delta) < SwingVerdict.ShowFrom(_cfg.SwingShowLevel, s.Noun == SwingVerdict.NounMap);
+                vPreview[i].Text = L3(s.Zh, s.En, s.Ko) + " " + num + "  →  "
+                    + (hidden ? L3("（按当前标准不显示）", "(not shown at this level)", "(지금 기준에서는 뜨지 않음)") : shown);
+                vPreview[i].AddThemeColorOverride("font_color", hidden ? SoftText : s.Delta < 0 ? new Color(1f, 0.55f, 0.50f) : new Color(0.60f, 0.92f, 0.62f));
             }
             double[] st = SwingVerdict.StepsFor(false), mp = SwingVerdict.StepsFor(true);
             string F(double[] a) => a[0].ToString("0.#") + " / " + a[1].ToString("0.#") + " / " + a[2].ToString("0.#") + "%p";
@@ -871,19 +856,19 @@ public sealed class SettingsPanel
         string[] styleNames = { L3("评语和数字", "Verdict and number", "문구와 숫자"), L3("仅数字", "Number only", "숫자만"), L3("仅评语", "Verdict only", "문구만") };
         AddCycleSelector(vStyleRow, L3("显示方式:", "Show:", "표시 방식:"), styleNames.Length,
             () => Math.Clamp(_cfg.SwingVerdictStyle, 0, 2), idx => VerdictSet(() => _cfg.SwingVerdictStyle = idx), idx => styleNames[idx]);
-        string[] sensNames =
+        string[] levelNames =
         {
-            L3("宽松 (1 / 3 / 8%p)", "Lenient (1 / 3 / 8%p)", "너그럽게 (1 / 3 / 8%p)"),
-            L3("普通 (0.5 / 2 / 5%p)", "Normal (0.5 / 2 / 5%p)", "보통 (0.5 / 2 / 5%p)"),
-            L3("严格 (0.3 / 1 / 3%p)", "Strict (0.3 / 1 / 3%p)", "엄격하게 (0.3 / 1 / 3%p)"),
+            L3("小幅涨跌也显示 (0.5%p 起)", "Small swings too (from 0.5%p)", "작은 등락에도 (0.5%p부터)"),
+            L3("明显涨跌才显示 (2%p 起)", "Clear swings (from 2%p)", "뚜렷한 등락부터 (2%p부터)"),
+            L3("仅大幅涨跌 (5%p 起)", "Big swings only (from 5%p)", "큰 등락에만 (5%p부터)"),
         };
-        AddCycleSelector(vStyleRow, L3("评级灵敏度:", "Grading:", "등급 민감도:"), sensNames.Length,
-            () => Math.Clamp(_cfg.SwingVerdictSensitivity, 0, 2), idx => VerdictSet(() => _cfg.SwingVerdictSensitivity = idx), idx => sensNames[idx]);
-        Label vSensHelp = MakeLabel(body, L3(
-            "三个数字依次是「小幅 / 明显 / 大幅」涨跌的起点。数字越小，同样的涨跌评语越重。地图选择按两倍计算。",
-            "The three numbers are where a swing starts to count as small / clear / big. Lower numbers mean stronger words for the same swing. Map choices use double.",
-            "세 숫자는 등락을 소폭 / 뚜렷 / 큰 폭으로 보기 시작하는 값입니다. 숫자가 작을수록 같은 등락에 더 센 말이 붙습니다. 지도 선택은 두 배 값을 씁니다."), 12, SoftText);
-        vSensHelp.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        AddCycleSelector(vStyleRow, L3("何时显示:", "Show on:", "평가가 뜨는 기준:"), levelNames.Length,
+            () => Math.Clamp(_cfg.SwingShowLevel, 0, 2), idx => VerdictSet(() => _cfg.SwingShowLevel = idx), idx => levelNames[idx]);
+        Label vLevelHelp = MakeLabel(body, L3(
+            "涨跌小于这个值时不显示。地图选择的涨跌本来就大，按两倍计算。",
+            "Swings smaller than this are not shown. Map choices swing more by nature, so they use double.",
+            "등락이 이 값보다 작으면 뜨지 않습니다. 지도 선택은 원래 등락이 커서 두 배 값을 씁니다."), 12, SoftText);
+        vLevelHelp.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 
         HBoxContainer vPartsRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         vPartsRow.AddThemeConstantOverride("separation", (int)(8 * _scale));

@@ -110,8 +110,8 @@ public sealed class Config
     // Verdict in front of the swing number. Style: 0 verdict and number, 1 number only, 2 verdict only.
     [JsonPropertyName("swing_verdict_style")] public int SwingVerdictStyle { get; set; } = 0;
     [JsonPropertyName("swing_verdict_luck_note")] public bool SwingVerdictLuckNote { get; set; } = true;
-    // Grading steps: 0 lenient, 1 normal, 2 strict.
-    [JsonPropertyName("swing_verdict_sensitivity")] public int SwingVerdictSensitivity { get; set; } = 1;
+    // Which swings are shown: 0 small ones too (0.5%p), 1 clear ones (2%p), 2 big ones only (5%p); map choices use double.
+    [JsonPropertyName("swing_show_level")] public int SwingShowLevel { get; set; } = 0;
     // Hotkey layout version: 2 = Full Auto F3 / Auto Combat F4 / Manual Combat F5 / Custom unbound / Assist F2.
     [JsonPropertyName("key_layout")] public int KeyLayout { get; set; } = 0;
     // Which of the player's decisions are kept for the Feedback window.
@@ -299,7 +299,7 @@ public sealed class Config
         TopN = Math.Clamp(TopN, 1, 16);
         WinratePopupMinPp = double.IsFinite(WinratePopupMinPp) ? Math.Clamp(WinratePopupMinPp, 0.1, 20.0) : 0.5;
         SwingVerdictStyle = Math.Clamp(SwingVerdictStyle, 0, 2);
-        SwingVerdictSensitivity = Math.Clamp(SwingVerdictSensitivity, 0, 2);
+        SwingShowLevel = Math.Clamp(SwingShowLevel, 0, 2);
         TopP = float.IsFinite(TopP) ? Math.Clamp(TopP, 0.50f, 1.0f) : 1.0f;
         if (TopP >= 0.999f)
         {

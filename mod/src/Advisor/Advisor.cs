@@ -88,7 +88,7 @@ public sealed class AdvisorLoop : IDisposable
     private bool AdviceOnScreen() => _hud.Visible || _marks.Enabled;
 
     private void ApplyVerdictOptions() =>
-        SwingVerdict.Apply(_cfg.SwingVerdictSensitivity, _cfg.SwingVerdictLuckNote);
+        SwingVerdict.LuckNote = _cfg.SwingVerdictLuckNote;
 
     private string SwingVerdictText(double deltaPp) =>
         SwingVerdict.Text(_lastChoiceDiffered, _lastChoiceProb, _lastChoiceTopProb, deltaPp,
@@ -2564,7 +2564,9 @@ public sealed class AdvisorLoop : IDisposable
                 if (_runPwin.HasValue && _cfg.WinratePopupEnabled && popupHere && gradable)
                 {
                     double deltaPp = (pwin.Value - _runPwin.Value) * 100.0;
-                    if (Math.Abs(deltaPp) >= Math.Max(0.1, _cfg.WinratePopupMinPp) || InaccurateCombatMove())
+                    // A sloppy combat move is called out on a tiny swing only at the most talkative level.
+                    double showFrom = SwingVerdict.ShowFrom(_cfg.SwingShowLevel, _lastChoiceKind == DecisionKind.Map);
+                    if (Math.Abs(deltaPp) >= showFrom || (_cfg.SwingShowLevel == 0 && InaccurateCombatMove()))
                     {
                         _winPopup.Show(deltaPp, _topBarWinRate.PopupAnchor, _cfg.SwingVerdictStyle == 1 ? "" : SwingVerdictText(deltaPp), _cfg.SwingVerdictStyle != 2);
                         _topBarWinRate.Flash(deltaPp < 0);
