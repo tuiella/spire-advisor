@@ -22,26 +22,29 @@ public static class SwingVerdict
         }
         double mine = myProb ?? 0.0, top = topProb ?? 0.0;
         double ratio = top > 1e-9 ? mine / top : mine;
-        return ratio >= 0.60 ? 1 : ratio >= 0.15 ? 2 : 3;
+        // Cut points come from ~1000 logged decisions: the advisor usually puts 90%+ on its top pick, so a different
+        // pick at a tenth of that is still a live alternative, and one below a hundredth was barely considered.
+        return ratio >= 0.10 ? 1 : ratio >= 0.01 ? 2 : 3;
     }
 
     /// <summary>0..6 = big drop, drop, small drop, flat, small rise, rise, big rise (percentage points).</summary>
-    public static int Swing(double deltaPp)
+    /// <remarks>Map choices move the estimate about twice as much as other decisions, so they get wider steps.</remarks>
+    public static int Swing(double deltaPp, bool map = false)
     {
         double a = Math.Abs(deltaPp);
-        int step = a >= 5.0 ? 3 : a >= 2.0 ? 2 : a >= 0.5 ? 1 : 0;
+        int step = map ? (a >= 10.0 ? 3 : a >= 4.0 ? 2 : a >= 1.0 ? 1 : 0) : (a >= 5.0 ? 3 : a >= 2.0 ? 2 : a >= 0.5 ? 1 : 0);
         return 3 + (deltaPp < 0 ? -step : step);
     }
 
     public static string Text(bool differed, double? myProb, double? topProb, double deltaPp, int noun, double? pwinBefore, int lang)
     {
         lang = Math.Clamp(lang, 0, 2);
-        int swing = Swing(deltaPp);
+        int swing = Swing(deltaPp, noun == NounMap);
         string text = Cells[Gap(differed, myProb, topProb)][swing][lang].Replace("{n}", Nouns[Math.Clamp(noun, 0, Nouns.Length - 1)][lang]);
         if (pwinBefore.HasValue && (swing <= 1 || swing >= 5))
         {
             bool up = swing >= 5;
-            int ctx = pwinBefore.Value < 0.25 ? (up ? 0 : 1) : pwinBefore.Value > 0.75 ? (up ? 2 : 3) : -1;
+            int ctx = pwinBefore.Value < 0.15 ? (up ? 0 : 1) : pwinBefore.Value > 0.95 ? (up ? 2 : 3) : -1;
             if (ctx >= 0)
             {
                 text += " (" + Context[ctx][lang] + ")";
