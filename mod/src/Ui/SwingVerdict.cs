@@ -5,7 +5,7 @@ namespace SpireAdvisor.Ui;
 /// <summary>
 /// One-line verdict on a decision the player just made, shown in front of the win-rate swing. Two axes pick the
 /// cell: how far the pick was from the advisor's top choice, and how the estimated win rate moved right after.
-/// The noun follows the kind of decision, and a short note is added for clear swings in a lopsided run.
+/// The noun follows the kind of decision.
 /// Pure text logic (no engine types) so it can be exercised outside the game.
 /// </summary>
 public static class SwingVerdict
@@ -15,13 +15,11 @@ public static class SwingVerdict
 
     // Options from settings; one shared copy so the popup, the feedback window and the settings preview agree.
     public static int Sensitivity = 1;
-    public static bool KindNoun = true, RunNote = true, LuckNote = true;
+    public static bool LuckNote = true;
 
-    public static void Apply(int sensitivity, bool kindNoun, bool runNote, bool luckNote)
+    public static void Apply(int sensitivity, bool luckNote)
     {
         Sensitivity = Math.Clamp(sensitivity, 0, 2);
-        KindNoun = kindNoun;
-        RunNote = runNote;
         LuckNote = luckNote;
     }
 
@@ -58,7 +56,7 @@ public static class SwingVerdict
         return 3 + (deltaPp < 0 ? -step : step);
     }
 
-    public static string Text(bool differed, double? myProb, double? topProb, double deltaPp, int noun, double? pwinBefore, int lang)
+    public static string Text(bool differed, double? myProb, double? topProb, double deltaPp, int noun, int lang)
     {
         lang = Math.Clamp(lang, 0, 2);
         int swing = Swing(deltaPp, noun == NounMap);
@@ -67,23 +65,13 @@ public static class SwingVerdict
         {
             return "";
         }
-        string text = Cells[gap][swing][lang].Replace("{n}", Nouns[KindNoun ? Math.Clamp(noun, 0, Nouns.Length - 1) : NounOther][lang]);
-        if (RunNote && pwinBefore.HasValue && (swing <= 1 || swing >= 5))
-        {
-            bool up = swing >= 5;
-            int ctx = pwinBefore.Value < 0.15 ? (up ? 0 : 1) : pwinBefore.Value > 0.95 ? (up ? 2 : 3) : -1;
-            if (ctx >= 0)
-            {
-                text += " (" + Context[ctx][lang] + ")";
-            }
-        }
-        return text;
+        return Cells[gap][swing][lang].Replace("{n}", Nouns[Math.Clamp(noun, 0, Nouns.Length - 1)][lang]);
     }
 
     /// <summary>The seven verdicts of one row (big drop .. big rise), for the settings preview.</summary>
     public static string Cell(int gap, int swing, int noun, int lang) =>
         Cells[Math.Clamp(gap, 0, 3)][Math.Clamp(swing, 0, 6)][Math.Clamp(lang, 0, 2)]
-            .Replace("{n}", Nouns[KindNoun ? Math.Clamp(noun, 0, Nouns.Length - 1) : NounOther][Math.Clamp(lang, 0, 2)]);
+            .Replace("{n}", Nouns[Math.Clamp(noun, 0, Nouns.Length - 1)][Math.Clamp(lang, 0, 2)]);
 
     // each entry: zh, en, ko
     private static readonly string[][] Nouns =
@@ -138,14 +126,5 @@ public static class SwingVerdict
             new[] { "胜过AI！", "Outplayed the AI!", "AI를 앞선 묘수!" }, // up2
             new[] { "神之一手！", "Genius! AI stumped!", "AI도 놓친 신의 수!" }, // up3
         },
-    };
-
-    // low win rate and rising, low and falling, high and rising, high and falling
-    private static readonly string[][] Context =
-    {
-        new[] { "有望扳回", "Comeback possible", "반격의 기회" },
-        new[] { "局势更难", "Tougher odds", "더 험난한 판세" },
-        new[] { "优势扩大", "Lead extended", "우세 확대" },
-        new[] { "仍有余地", "Still ahead", "아직 여유" },
     };
 }

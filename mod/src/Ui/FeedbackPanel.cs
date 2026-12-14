@@ -21,6 +21,7 @@ public sealed class FeedbackEntry
     public string Kind = "";
     public int VerdictNoun = SwingVerdict.NounOther;
     public bool EndTurn;
+    public bool AdviceShown;
     public int Act;
     public int Floor;
     public bool ByAi;
@@ -250,8 +251,8 @@ public sealed class FeedbackPanel
                 {
                     bool differed = !ReferenceEquals(chosen, top) && chosen.Label != top.Label;
                     // ending the turn as advised is not graded (see Advisor)
-                    string verdict = differed || !e.EndTurn
-                        ? SwingVerdict.Text(differed, chosen.Prob, top.Prob, d, e.VerdictNoun, e.PwinBefore,
+                    string verdict = differed || (!e.EndTurn && !e.AdviceShown)
+                        ? SwingVerdict.Text(differed, chosen.Prob, top.Prob, d, e.VerdictNoun,
                             Labels.Chinese ? SwingVerdict.LangZh : Labels.Korean ? SwingVerdict.LangKo : SwingVerdict.LangEn)
                         : "";
                     if (verdict.Length > 0)

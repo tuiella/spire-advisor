@@ -84,12 +84,15 @@ public sealed class AdvisorLoop : IDisposable
         _lastChoiceKind == DecisionKind.Combat && _lastChoiceDiffered && (_lastChoiceProb ?? 0.0) < 0.10;
 
     /// <summary>Short verdict shown in front of the swing number, based on how the player's pick compares with the AI's.</summary>
+    /// <summary>True while the player can see what the advisor recommends (the list or the on-card highlight).</summary>
+    private bool AdviceOnScreen() => _hud.Visible || _marks.Enabled;
+
     private void ApplyVerdictOptions() =>
-        SwingVerdict.Apply(_cfg.SwingVerdictSensitivity, _cfg.SwingVerdictKindNoun, _cfg.SwingVerdictRunNote, _cfg.SwingVerdictLuckNote);
+        SwingVerdict.Apply(_cfg.SwingVerdictSensitivity, _cfg.SwingVerdictLuckNote);
 
     private string SwingVerdictText(double deltaPp) =>
         SwingVerdict.Text(_lastChoiceDiffered, _lastChoiceProb, _lastChoiceTopProb, deltaPp,
-            VerdictNoun(_lastChoiceKind, _lastChoiceAncient), _runPwin, VerdictLang());
+            VerdictNoun(_lastChoiceKind, _lastChoiceAncient), VerdictLang());
 
     private static int VerdictLang() =>
         Labels.Chinese ? SwingVerdict.LangZh : Labels.Korean ? SwingVerdict.LangKo : SwingVerdict.LangEn;
@@ -191,7 +194,7 @@ public sealed class AdvisorLoop : IDisposable
                 _cfg.WinratePopupEnabled = !_cfg.WinratePopupEnabled;
                 break;
             case 3:
-                _cfg.WinratePopupOnlyWhenDiffer = !_cfg.WinratePopupOnlyWhenDiffer;
+                // retired: whether a top pick is graded now follows whether the advice is on screen
                 break;
             case 4:
                 _cfg.ChoiceLogEnabled = !_cfg.ChoiceLogEnabled;
@@ -413,6 +416,7 @@ public sealed class AdvisorLoop : IDisposable
             Render();
         };
         _settings.ChoiceStats = () => _choices.StatsText();
+        _settings.AdviceOnScreen = AdviceOnScreen;
         _settings.OpenChoiceFolder = () =>
         {
             try
@@ -1797,6 +1801,7 @@ public sealed class AdvisorLoop : IDisposable
             Kind = Labels.Kind(_askedKind),
             VerdictNoun = VerdictNoun(_askedKind, _askedKind == DecisionKind.Event && AskedRelicOffer()),
             EndTurn = action < _asked.Count && _asked[action].Verb == Verb.EndTurn,
+            AdviceShown = AdviceOnScreen(),
             Act = _askedAct,
             Floor = _askedFloor,
             ByAi = _aiActed,
@@ -2553,8 +2558,10 @@ public sealed class AdvisorLoop : IDisposable
                     _ => _cfg.WinratePopupOther,
                 };
                 // Ending the turn as advised is not a pick to grade: what moves the estimate next is the enemy turn and the draw.
-                bool gradable = !_lastChoiceEndTurn || (!_cfg.SwingSkipAllEndTurn && (_lastChoiceDiffered || !_cfg.SwingSkipAdvisedEndTurn));
-                if (_runPwin.HasValue && _cfg.WinratePopupEnabled && popupHere && gradable && (!_cfg.WinratePopupOnlyWhenDiffer || _lastChoiceDiffered))
+                // While the advice is on screen, following its top pick is nothing to grade; with it hidden the player
+                // found that pick alone, which is worth telling them.
+                bool gradable = _lastChoiceDiffered || (!_lastChoiceEndTurn && !AdviceOnScreen());
+                if (_runPwin.HasValue && _cfg.WinratePopupEnabled && popupHere && gradable)
                 {
                     double deltaPp = (pwin.Value - _runPwin.Value) * 100.0;
                     if (Math.Abs(deltaPp) >= Math.Max(0.1, _cfg.WinratePopupMinPp) || InaccurateCombatMove())

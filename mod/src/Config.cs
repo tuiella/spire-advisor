@@ -109,13 +109,9 @@ public sealed class Config
     [JsonPropertyName("winrate_popup_in_other")] public bool WinratePopupOther { get; set; } = false;
     // Verdict in front of the swing number. Style: 0 verdict and number, 1 number only, 2 verdict only.
     [JsonPropertyName("swing_verdict_style")] public int SwingVerdictStyle { get; set; } = 0;
-    [JsonPropertyName("swing_verdict_kind_noun")] public bool SwingVerdictKindNoun { get; set; } = true;
-    [JsonPropertyName("swing_verdict_run_note")] public bool SwingVerdictRunNote { get; set; } = true;
     [JsonPropertyName("swing_verdict_luck_note")] public bool SwingVerdictLuckNote { get; set; } = true;
     // Grading steps: 0 lenient, 1 normal, 2 strict.
     [JsonPropertyName("swing_verdict_sensitivity")] public int SwingVerdictSensitivity { get; set; } = 1;
-    [JsonPropertyName("swing_skip_advised_end_turn")] public bool SwingSkipAdvisedEndTurn { get; set; } = true;
-    [JsonPropertyName("swing_skip_all_end_turn")] public bool SwingSkipAllEndTurn { get; set; } = false;
     // Hotkey layout version: 2 = Full Auto F3 / Auto Combat F4 / Manual Combat F5 / Custom unbound / Assist F2.
     [JsonPropertyName("key_layout")] public int KeyLayout { get; set; } = 0;
     // Which of the player's decisions are kept for the Feedback window.

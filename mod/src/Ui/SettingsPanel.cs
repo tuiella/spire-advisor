@@ -219,6 +219,8 @@ public sealed class SettingsPanel
     public Action? KeysChanged;
     /// <summary>One-line summary of the manual-choice record for the current run.</summary>
     public Func<string>? ChoiceStats;
+    public Func<bool>? AdviceOnScreen;
+    private Label? _adviceStateLabel;
     public Action? OpenChoiceFolder;
 
     /// <summary>True while a hotkey is being captured (and until the captured key is released).</summary>
@@ -820,7 +822,7 @@ public sealed class SettingsPanel
         VBoxContainer vGridBox = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         void VerdictChanged()
         {
-            SwingVerdict.Apply(_cfg.SwingVerdictSensitivity, _cfg.SwingVerdictKindNoun, _cfg.SwingVerdictRunNote, _cfg.SwingVerdictLuckNote);
+            SwingVerdict.Apply(_cfg.SwingVerdictSensitivity, _cfg.SwingVerdictLuckNote);
             // three fixed sample decisions: (differed, my %, top %, swing, noun, win rate before)
             (string Zh, string En, string Ko, bool Differ, double Mine, double Top, double Delta, int Noun, double Before)[] samples =
             {
@@ -831,7 +833,7 @@ public sealed class SettingsPanel
             for (int i = 0; i < samples.Length; i++)
             {
                 var s = samples[i];
-                string verdict = _cfg.SwingVerdictStyle == 1 ? "" : SwingVerdict.Text(s.Differ, s.Mine, s.Top, s.Delta, s.Noun, s.Before, vLang);
+                string verdict = _cfg.SwingVerdictStyle == 1 ? "" : SwingVerdict.Text(s.Differ, s.Mine, s.Top, s.Delta, s.Noun, vLang);
                 string num = (s.Delta < 0 ? "-" : "+") + Math.Abs(s.Delta).ToString("0.0") + "%p";
                 string shown = _cfg.SwingVerdictStyle == 2 && verdict.Length > 0 ? verdict : (verdict.Length > 0 ? verdict + " " : "") + num;
                 vPreview[i].Text = L3(s.Zh, s.En, s.Ko) + " " + num + "  →  " + shown;
@@ -869,25 +871,33 @@ public sealed class SettingsPanel
         string[] styleNames = { L3("评语和数字", "Verdict and number", "문구와 숫자"), L3("仅数字", "Number only", "숫자만"), L3("仅评语", "Verdict only", "문구만") };
         AddCycleSelector(vStyleRow, L3("显示方式:", "Show:", "표시 방식:"), styleNames.Length,
             () => Math.Clamp(_cfg.SwingVerdictStyle, 0, 2), idx => VerdictSet(() => _cfg.SwingVerdictStyle = idx), idx => styleNames[idx]);
-        string[] sensNames = { L3("宽松", "Lenient", "너그럽게"), L3("普通", "Normal", "보통"), L3("严格", "Strict", "엄격하게") };
+        string[] sensNames =
+        {
+            L3("宽松 (1 / 3 / 8%p)", "Lenient (1 / 3 / 8%p)", "너그럽게 (1 / 3 / 8%p)"),
+            L3("普通 (0.5 / 2 / 5%p)", "Normal (0.5 / 2 / 5%p)", "보통 (0.5 / 2 / 5%p)"),
+            L3("严格 (0.3 / 1 / 3%p)", "Strict (0.3 / 1 / 3%p)", "엄격하게 (0.3 / 1 / 3%p)"),
+        };
         AddCycleSelector(vStyleRow, L3("评级灵敏度:", "Grading:", "등급 민감도:"), sensNames.Length,
             () => Math.Clamp(_cfg.SwingVerdictSensitivity, 0, 2), idx => VerdictSet(() => _cfg.SwingVerdictSensitivity = idx), idx => sensNames[idx]);
+        Label vSensHelp = MakeLabel(body, L3(
+            "三个数字依次是「小幅 / 明显 / 大幅」涨跌的起点。数字越小，同样的涨跌评语越重。地图选择按两倍计算。",
+            "The three numbers are where a swing starts to count as small / clear / big. Lower numbers mean stronger words for the same swing. Map choices use double.",
+            "세 숫자는 등락을 소폭 / 뚜렷 / 큰 폭으로 보기 시작하는 값입니다. 숫자가 작을수록 같은 등락에 더 센 말이 붙습니다. 지도 선택은 두 배 값을 씁니다."), 12, SoftText);
+        vSensHelp.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 
         HBoxContainer vPartsRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         vPartsRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
         body.AddChild(vPartsRow);
-        MakeLabel(vPartsRow, L3("评语内容:", "Verdict parts:", "문구 요소:"), 12, SoftText);
-        AddTogglePill(vPartsRow, L3("按场合换词", "Word by decision kind", "선택 종류별 낱말"), () => _cfg.SwingVerdictKindNoun, v => VerdictSet(() => _cfg.SwingVerdictKindNoun = v));
-        AddTogglePill(vPartsRow, L3("局势附注", "Run-state note", "판세 덧말"), () => _cfg.SwingVerdictRunNote, v => VerdictSet(() => _cfg.SwingVerdictRunNote = v));
-        AddTogglePill(vPartsRow, L3("照推荐仍下跌时的运气评语", "Luck note when advised pick drops", "추천대로 했을 때 불운 문구"), () => _cfg.SwingVerdictLuckNote, v => VerdictSet(() => _cfg.SwingVerdictLuckNote = v));
+        AddTogglePill(vPartsRow, L3("照推荐仍下跌时的运气评语", "Luck note when a top pick drops", "1순위를 골랐는데 내렸을 때 불운 문구"), () => _cfg.SwingVerdictLuckNote, v => VerdictSet(() => _cfg.SwingVerdictLuckNote = v));
 
-        HBoxContainer vSkipRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        vSkipRow.AddThemeConstantOverride("separation", (int)(8 * _scale));
-        body.AddChild(vSkipRow);
-        MakeLabel(vSkipRow, L3("不显示:", "Leave out:", "띄우지 않을 때:"), 12, SoftText);
-        AddTogglePill(vSkipRow, L3("照推荐的选择", "Picks that match the AI", "추천대로 한 선택 전부"), () => _cfg.WinratePopupOnlyWhenDiffer, v => { _cfg.WinratePopupOnlyWhenDiffer = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(vSkipRow, L3("照推荐结束回合", "End turn as advised", "추천대로 넘긴 턴 종료"), () => _cfg.SwingSkipAdvisedEndTurn, v => { _cfg.SwingSkipAdvisedEndTurn = v; NotifyChanged(immediateSave: true); });
-        AddTogglePill(vSkipRow, L3("所有结束回合", "Every end turn", "모든 턴 종료"), () => _cfg.SwingSkipAllEndTurn, v => { _cfg.SwingSkipAllEndTurn = v; NotifyChanged(immediateSave: true); });
+        _adviceStateLabel = MakeLabel(body, "", 12, SoftText);
+        _adviceStateLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        RefreshAdviceState();
+        Label vSkipNote = MakeLabel(body, L3(
+            "照推荐结束回合时不显示评语：之后的涨跌来自敌人回合和抽牌。",
+            "Ending the turn as advised is never graded: what follows is the enemy turn and the draw.",
+            "추천대로 넘긴 턴 종료에는 평가가 뜨지 않습니다. 그 뒤의 등락은 적 턴과 뽑는 카드에서 나오기 때문입니다."), 12, SoftText);
+        vSkipNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 
         MakeLabel(body, L3("预览（固定示例）", "Preview (fixed examples)", "미리보기 (고정된 예시)"), 12, SoftText);
         for (int i = 0; i < vPreview.Length; i++)
@@ -995,7 +1005,6 @@ public sealed class SettingsPanel
         AddKeyBind(keyGrid3, () => L3("关闭自动", "Auto Off", "자동 끔"), () => _cfg.AutoplayOffKey, v => _cfg.AutoplayOffKey = v);
         AddKeyBind(keyGrid3, () => L3("选择反馈窗口", "Feedback Window", "선택 피드백 창"), () => _cfg.FeedbackKey, v => _cfg.FeedbackKey = v);
         AddKeyBind(keyGrid3, () => L3("胜率涨跌提示", "Swing Display", "승률 등락 표시"), () => _cfg.SwingToggleKey, v => _cfg.SwingToggleKey = v);
-        AddKeyBind(keyGrid3, () => L3("仅与AI不同时", "Only When Differ", "AI와 다를 때만"), () => _cfg.SwingDifferKey, v => _cfg.SwingDifferKey = v);
         AddKeyBind(keyGrid3, () => L3("记录手动选择", "Record My Choices", "내 선택 기록"), () => _cfg.ChoiceLogKey, v => _cfg.ChoiceLogKey = v);
         AddKeyBind(keyGrid3, () => L3("上一条反馈", "Previous Feedback", "피드백 이전"), () => _cfg.FeedbackPrevKey, v => _cfg.FeedbackPrevKey = v);
         AddKeyBind(keyGrid3, () => L3("下一条反馈", "Next Feedback", "피드백 다음"), () => _cfg.FeedbackNextKey, v => _cfg.FeedbackNextKey = v);
@@ -1828,6 +1837,10 @@ public sealed class SettingsPanel
     public void Tick(double nowMs)
     {
         _lastTickMs = nowMs;
+        if (Visible)
+        {
+            RefreshAdviceState();
+        }
         if (_captureIndex >= 0)
         {
             if (!Visible)
@@ -2191,6 +2204,28 @@ public sealed class SettingsPanel
         _statusLabel.Text = Labels.Chinese ? "✓ 已恢复默认设置并保存" : Labels.Ko("✓ Defaults restored & saved", "✓ 기본값 복원·저장됨");
         _statusLabel.AddThemeColorOverride("font_color", Hud.Good);
         _savedToastUntilMs = _lastTickMs + 2400;
+    }
+
+    /// <summary>Tells the player whether a top pick is graded right now (it is only while the advice is hidden).</summary>
+    private void RefreshAdviceState()
+    {
+        if (_adviceStateLabel == null || !GodotObject.IsInstanceValid(_adviceStateLabel))
+        {
+            return;
+        }
+        bool shown = AdviceOnScreen?.Invoke() ?? true;
+        string text = shown
+            ? L3("当前：AI 推荐显示中 → 选了首选不显示评语（照着选是理所当然的），只评与 AI 不同的选择。",
+                 "Now: AI advice is on screen → its top pick is not graded (following it is expected); only picks that differ are.",
+                 "지금: AI 추천이 화면에 보이는 중 → 1순위를 고른 선택에는 평가가 뜨지 않습니다(보고 고른 것이라 당연한 선택). AI와 다른 선택만 평가합니다.")
+            : L3("当前：AI 推荐已隐藏 → 自己选中首选时也会显示评语。",
+                 "Now: AI advice is hidden → finding its top pick on your own is graded too.",
+                 "지금: AI 추천을 숨긴 상태 → 스스로 1순위를 찾아낸 선택에도 평가가 뜹니다.");
+        if (_adviceStateLabel.Text != text)
+        {
+            _adviceStateLabel.Text = text;
+            _adviceStateLabel.AddThemeColorOverride("font_color", shown ? SoftText : Hud.Good);
+        }
     }
 
     private void NotifyChanged(bool immediateSave)
