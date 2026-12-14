@@ -60,6 +60,21 @@ public static class SwingVerdict
         return Cells[gap][swing][lang].Replace("{n}", Nouns[Math.Clamp(noun, 0, Nouns.Length - 1)][lang]);
     }
 
+    public const int PassedNothing = 0, PassedPotion = 1, PassedCard = 2;
+
+    /// <summary>
+    /// Ending the turn while the advisor wanted a potion used or a card played. What follows is the enemy turn and
+    /// the draw, so this states what happened instead of grading it, whichever way the estimate moves.
+    /// </summary>
+    public static string PassedText(int passed, int lang) =>
+        passed == PassedPotion ? Passed[0][Math.Clamp(lang, 0, 2)] : passed == PassedCard ? Passed[1][Math.Clamp(lang, 0, 2)] : "";
+
+    private static readonly string[][] Passed =
+    {
+        new[] { "未使用推荐药水", "Suggested potion unused", "추천 포션 미사용" },
+        new[] { "未打出推荐牌", "Suggested card unplayed", "추천 카드 미사용" },
+    };
+
     /// <summary>The seven verdicts of one row (big drop .. big rise), for the settings preview.</summary>
     public static string Cell(int gap, int swing, int noun, int lang) =>
         Cells[Math.Clamp(gap, 0, 3)][Math.Clamp(swing, 0, 6)][Math.Clamp(lang, 0, 2)]

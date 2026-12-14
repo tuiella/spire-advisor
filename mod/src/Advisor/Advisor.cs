@@ -51,6 +51,7 @@ public sealed class AdvisorLoop : IDisposable
     private double? _lastChoiceProb;
     private double? _lastChoiceTopProb;
     private bool _lastChoiceEndTurn;
+    private int _lastChoicePassed;
     private DecisionKind _lastChoiceKind;
 
     /// <summary>
@@ -90,7 +91,20 @@ public sealed class AdvisorLoop : IDisposable
     private void ApplyVerdictOptions() =>
         SwingVerdict.LuckNote = _cfg.SwingVerdictLuckNote;
 
+    /// <summary>What the advisor wanted done when the player ended the turn instead (nothing for any other move).</summary>
+    private int PassedKind(int action, int top)
+    {
+        if (action < 0 || action >= _asked.Count || top < 0 || top >= _asked.Count || top == action || _asked[action].Verb != Verb.EndTurn)
+        {
+            return SwingVerdict.PassedNothing;
+        }
+        return _asked[top].Verb == Verb.UsePotion ? SwingVerdict.PassedPotion
+            : _asked[top].Verb == Verb.PlayCard ? SwingVerdict.PassedCard
+            : SwingVerdict.PassedNothing;
+    }
+
     private string SwingVerdictText(double deltaPp) =>
+        _lastChoicePassed != SwingVerdict.PassedNothing ? SwingVerdict.PassedText(_lastChoicePassed, VerdictLang()) :
         SwingVerdict.Text(_lastChoiceDiffered, _lastChoiceProb, _lastChoiceTopProb, deltaPp,
             VerdictNoun(_lastChoiceKind, _lastChoiceAncient), VerdictLang());
 
@@ -1611,6 +1625,7 @@ public sealed class AdvisorLoop : IDisposable
         _lastChoiceMine = false;
         _lastChoiceProb = null;
         _lastChoiceTopProb = null;
+        _lastChoicePassed = SwingVerdict.PassedNothing;
         try
         {
             if (!_aiActed && WasRealChoice() && action >= 0 && action < _askedLabels.Count && _askedReply?["actions"] is JsonArray topActs && topActs.Count > 0)
@@ -1629,6 +1644,7 @@ public sealed class AdvisorLoop : IDisposable
                 }
                 int top = (int)topActs[0]!["row"]!;
                 _lastChoiceTopProb = Num(topActs[0]!["prob"]);
+                _lastChoicePassed = PassedKind(action, top);
                 _lastChoiceDiffered = top >= 0 && top < _askedLabels.Count && top != action
                     && !string.Equals(_askedLabels[top], _askedLabels[action], StringComparison.Ordinal);
             }
@@ -1802,6 +1818,7 @@ public sealed class AdvisorLoop : IDisposable
             VerdictNoun = VerdictNoun(_askedKind, _askedKind == DecisionKind.Event && AskedRelicOffer()),
             EndTurn = action < _asked.Count && _asked[action].Verb == Verb.EndTurn,
             AdviceShown = AdviceOnScreen(),
+            Passed = PassedKind(action, (int)acts[0]!["row"]!),
             Act = _askedAct,
             Floor = _askedFloor,
             ByAi = _aiActed,
