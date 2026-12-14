@@ -49,7 +49,8 @@ public enum ManagedServerState
 public sealed class ManagedServer : IDisposable
 {
     public const string WeightsReleaseUrl = "https://github.com/YuuLuo/spirenet/releases";
-    public const string PythonDownloadUrl = "https://www.python.org/downloads/";
+    // Direct link to the 64-bit installer (last 3.12 release that ships one), so the button starts the download.
+    public const string PythonDownloadUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe";
 
     private const int JobObjectExtendedLimitInformation = 9;
     private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
