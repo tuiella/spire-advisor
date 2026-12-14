@@ -250,8 +250,14 @@ public sealed class FeedbackPanel
                 {
                     bool differed = !ReferenceEquals(chosen, top) && chosen.Label != top.Label;
                     // ending the turn as advised is not graded (see Advisor)
-                    if (differed || !e.EndTurn) parts.Insert(0, SwingVerdict.Text(differed, chosen.Prob, top.Prob, d, e.VerdictNoun, e.PwinBefore,
-                        Labels.Chinese ? SwingVerdict.LangZh : Labels.Korean ? SwingVerdict.LangKo : SwingVerdict.LangEn));
+                    string verdict = differed || !e.EndTurn
+                        ? SwingVerdict.Text(differed, chosen.Prob, top.Prob, d, e.VerdictNoun, e.PwinBefore,
+                            Labels.Chinese ? SwingVerdict.LangZh : Labels.Korean ? SwingVerdict.LangKo : SwingVerdict.LangEn)
+                        : "";
+                    if (verdict.Length > 0)
+                    {
+                        parts.Insert(0, verdict);
+                    }
                 }
             }
             else

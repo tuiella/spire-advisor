@@ -84,6 +84,9 @@ public sealed class AdvisorLoop : IDisposable
         _lastChoiceKind == DecisionKind.Combat && _lastChoiceDiffered && (_lastChoiceProb ?? 0.0) < 0.10;
 
     /// <summary>Short verdict shown in front of the swing number, based on how the player's pick compares with the AI's.</summary>
+    private void ApplyVerdictOptions() =>
+        SwingVerdict.Apply(_cfg.SwingVerdictSensitivity, _cfg.SwingVerdictKindNoun, _cfg.SwingVerdictRunNote, _cfg.SwingVerdictLuckNote);
+
     private string SwingVerdictText(double deltaPp) =>
         SwingVerdict.Text(_lastChoiceDiffered, _lastChoiceProb, _lastChoiceTopProb, deltaPp,
             VerdictNoun(_lastChoiceKind, _lastChoiceAncient), _runPwin, VerdictLang());
@@ -314,6 +317,7 @@ public sealed class AdvisorLoop : IDisposable
             server.ServerReady += () => _client.WakeReconnect();
         }
         ReloadKeys();
+        ApplyVerdictOptions();
         _topBarWinRate = new TopBarWinRate(cfg.ShowTopbarWinrate);
         _winPopup = new WinRatePopup(root, cfg.HudScale);
         _feedback = new FeedbackPanel(root, cfg.HudScale);
@@ -2549,13 +2553,13 @@ public sealed class AdvisorLoop : IDisposable
                     _ => _cfg.WinratePopupOther,
                 };
                 // Ending the turn as advised is not a pick to grade: what moves the estimate next is the enemy turn and the draw.
-                bool gradable = _lastChoiceDiffered || !_lastChoiceEndTurn;
+                bool gradable = !_lastChoiceEndTurn || (!_cfg.SwingSkipAllEndTurn && (_lastChoiceDiffered || !_cfg.SwingSkipAdvisedEndTurn));
                 if (_runPwin.HasValue && _cfg.WinratePopupEnabled && popupHere && gradable && (!_cfg.WinratePopupOnlyWhenDiffer || _lastChoiceDiffered))
                 {
                     double deltaPp = (pwin.Value - _runPwin.Value) * 100.0;
                     if (Math.Abs(deltaPp) >= Math.Max(0.1, _cfg.WinratePopupMinPp) || InaccurateCombatMove())
                     {
-                        _winPopup.Show(deltaPp, _topBarWinRate.PopupAnchor, SwingVerdictText(deltaPp));
+                        _winPopup.Show(deltaPp, _topBarWinRate.PopupAnchor, _cfg.SwingVerdictStyle == 1 ? "" : SwingVerdictText(deltaPp), _cfg.SwingVerdictStyle != 2);
                         _topBarWinRate.Flash(deltaPp < 0);
                     }
                 }

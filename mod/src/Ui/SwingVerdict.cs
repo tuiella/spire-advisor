@@ -13,6 +13,27 @@ public static class SwingVerdict
     public const int NounCombat = 0, NounPick = 1, NounMap = 2, NounRelic = 3, NounOther = 4;
     public const int LangZh = 0, LangEn = 1, LangKo = 2;
 
+    // Options from settings; one shared copy so the popup, the feedback window and the settings preview agree.
+    public static int Sensitivity = 1;
+    public static bool KindNoun = true, RunNote = true, LuckNote = true;
+
+    public static void Apply(int sensitivity, bool kindNoun, bool runNote, bool luckNote)
+    {
+        Sensitivity = Math.Clamp(sensitivity, 0, 2);
+        KindNoun = kindNoun;
+        RunNote = runNote;
+        LuckNote = luckNote;
+    }
+
+    // swing steps in percentage points per sensitivity: lenient, normal, strict (map choices use double)
+    private static readonly double[][] Steps = { new[] { 1.0, 3.0, 8.0 }, new[] { 0.5, 2.0, 5.0 }, new[] { 0.3, 1.0, 3.0 } };
+
+    public static double[] StepsFor(bool map)
+    {
+        double[] s = Steps[Math.Clamp(Sensitivity, 0, 2)];
+        return map ? new[] { s[0] * 2, s[1] * 2, s[2] * 2 } : s;
+    }
+
     /// <summary>0 same as the top pick, 1 close to it, 2 clearly below it, 3 barely considered.</summary>
     public static int Gap(bool differed, double? myProb, double? topProb)
     {
@@ -32,7 +53,8 @@ public static class SwingVerdict
     public static int Swing(double deltaPp, bool map = false)
     {
         double a = Math.Abs(deltaPp);
-        int step = map ? (a >= 10.0 ? 3 : a >= 4.0 ? 2 : a >= 1.0 ? 1 : 0) : (a >= 5.0 ? 3 : a >= 2.0 ? 2 : a >= 0.5 ? 1 : 0);
+        double[] s = StepsFor(map);
+        int step = a >= s[2] ? 3 : a >= s[1] ? 2 : a >= s[0] ? 1 : 0;
         return 3 + (deltaPp < 0 ? -step : step);
     }
 
@@ -40,8 +62,13 @@ public static class SwingVerdict
     {
         lang = Math.Clamp(lang, 0, 2);
         int swing = Swing(deltaPp, noun == NounMap);
-        string text = Cells[Gap(differed, myProb, topProb)][swing][lang].Replace("{n}", Nouns[Math.Clamp(noun, 0, Nouns.Length - 1)][lang]);
-        if (pwinBefore.HasValue && (swing <= 1 || swing >= 5))
+        int gap = Gap(differed, myProb, topProb);
+        if (gap == 0 && swing < 3 && !LuckNote)
+        {
+            return "";
+        }
+        string text = Cells[gap][swing][lang].Replace("{n}", Nouns[KindNoun ? Math.Clamp(noun, 0, Nouns.Length - 1) : NounOther][lang]);
+        if (RunNote && pwinBefore.HasValue && (swing <= 1 || swing >= 5))
         {
             bool up = swing >= 5;
             int ctx = pwinBefore.Value < 0.15 ? (up ? 0 : 1) : pwinBefore.Value > 0.95 ? (up ? 2 : 3) : -1;
@@ -52,6 +79,11 @@ public static class SwingVerdict
         }
         return text;
     }
+
+    /// <summary>The seven verdicts of one row (big drop .. big rise), for the settings preview.</summary>
+    public static string Cell(int gap, int swing, int noun, int lang) =>
+        Cells[Math.Clamp(gap, 0, 3)][Math.Clamp(swing, 0, 6)][Math.Clamp(lang, 0, 2)]
+            .Replace("{n}", Nouns[KindNoun ? Math.Clamp(noun, 0, Nouns.Length - 1) : NounOther][Math.Clamp(lang, 0, 2)]);
 
     // each entry: zh, en, ko
     private static readonly string[][] Nouns =
