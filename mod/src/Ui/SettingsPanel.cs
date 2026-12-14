@@ -903,24 +903,6 @@ public sealed class SettingsPanel
             pvResult[i].AutowrapMode = TextServer.AutowrapMode.WordSmart;
         }
 
-        VBoxContainer endTurnBox = Fold(body, L3("结束回合时的规则", "Rules for ending the turn", "턴을 종료할 때의 평가 규칙"));
-        GridContainer etGrid = Grid(endTurnBox, 2);
-        (string A, string B)[] etRows =
-        {
-            (L3("AI 推荐的行动", "What the AI advised", "AI가 추천한 행동"), L3("结束回合时", "If you end the turn", "턴을 종료하면")),
-            (L3("结束回合", "End turn", "턴 종료"), L3("不显示", "Nothing shown", "표시 안 함")),
-            (L3("使用药水", "Use a potion", "포션 사용"), SwingVerdict.PassedText(SwingVerdict.PassedPotion, vLang)),
-            (L3("打出卡牌", "Play a card", "카드 사용"), SwingVerdict.PassedText(SwingVerdict.PassedCard, vLang)),
-        };
-        for (int i = 0; i < etRows.Length; i++)
-        {
-            MakeLabel(etGrid, etRows[i].A, 12, i == 0 ? SoftText : Hud.Cream).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            MakeLabel(etGrid, etRows[i].B, 12, i == 0 ? SoftText : Hud.Cream).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        }
-        Help(endTurnBox, L3("结束回合后的涨跌来自敌人回合和抽牌，所以不作评价。",
-            "What follows an end turn is the enemy turn and the draw, so it is not graded.",
-            "턴을 넘긴 뒤의 등락은 적 턴과 뽑는 카드에서 나오므로 평가하지 않습니다."));
-
         VBoxContainer allBox = Fold(body, L3("查看全部评语", "Every verdict", "평가 문구 전체 보기"));
         Help(allBox, L3("评语取决于与 AI 推荐的差距和胜率变化。示例用词为战斗。",
             "The verdict depends on how far the pick was from the AI's and how the win rate moved. Shown with the combat wording.",
@@ -1020,6 +1002,7 @@ public sealed class SettingsPanel
         WhereRow(L3("地图", "Map", "지도"), () => _cfg.WinratePopupMap, v => _cfg.WinratePopupMap = v, () => _cfg.FeedbackMap, v => _cfg.FeedbackMap = v);
         WhereRow(L3("遗物/奖励", "Relics and rewards", "유물과 보상"), () => _cfg.WinratePopupRelic, v => _cfg.WinratePopupRelic = v, () => _cfg.FeedbackRelic, v => _cfg.FeedbackRelic = v);
         WhereRow(L3("古神遗物", "Ancient relics", "고대의 존재 유물"), () => _cfg.WinratePopupAncient, v => _cfg.WinratePopupAncient = v, () => _cfg.FeedbackAncient, v => _cfg.FeedbackAncient = v);
+        WhereRow(L3("商店", "Shop", "상점"), () => _cfg.WinratePopupShop, v => _cfg.WinratePopupShop = v, () => _cfg.FeedbackShop, v => _cfg.FeedbackShop = v);
         WhereRow(L3("其他", "Other", "기타"), () => _cfg.WinratePopupOther, v => _cfg.WinratePopupOther = v, () => _cfg.FeedbackOther, v => _cfg.FeedbackOther = v);
         body.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6 * _scale), MouseFilter = Control.MouseFilterEnum.Ignore });
         int[] histSteps = { 5, 10, 20, 30, 50, 100 };

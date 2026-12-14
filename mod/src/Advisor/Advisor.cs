@@ -1806,6 +1806,7 @@ public sealed class AdvisorLoop : IDisposable
             DecisionKind.CardReward or DecisionKind.CardSelect or DecisionKind.Bundle => _cfg.FeedbackCard,
             DecisionKind.Reward or DecisionKind.Treasure => _cfg.FeedbackRelic,
             DecisionKind.Event when AskedRelicOffer() => _cfg.FeedbackAncient || _cfg.FeedbackOther,
+            DecisionKind.Shop => _cfg.FeedbackShop,
             _ => _cfg.FeedbackOther,
         };
         if (!wanted)
@@ -2572,6 +2573,7 @@ public sealed class AdvisorLoop : IDisposable
                     DecisionKind.CardReward or DecisionKind.CardSelect or DecisionKind.Bundle => _cfg.WinratePopupCard,
                     DecisionKind.Reward or DecisionKind.Treasure => _cfg.WinratePopupRelic,
                     DecisionKind.Event when _lastChoiceAncient => _cfg.WinratePopupAncient || _cfg.WinratePopupOther,
+                    DecisionKind.Shop => _cfg.WinratePopupShop,
                     _ => _cfg.WinratePopupOther,
                 };
                 // Ending the turn as advised is not a pick to grade: what moves the estimate next is the enemy turn and the draw.

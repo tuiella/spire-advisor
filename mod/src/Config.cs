@@ -107,6 +107,9 @@ public sealed class Config
     [JsonPropertyName("winrate_popup_for_relic")] public bool WinratePopupRelic { get; set; } = false;
     [JsonPropertyName("winrate_popup_for_ancient")] public bool WinratePopupAncient { get; set; } = true;
     [JsonPropertyName("winrate_popup_in_other")] public bool WinratePopupOther { get; set; } = false;
+    // the shop used to be part of "other": a config written before the split keeps what "other" said
+    [JsonPropertyName("winrate_popup_in_shop")] public bool? WinratePopupShopSaved { get; set; }
+    [JsonIgnore] public bool WinratePopupShop { get => WinratePopupShopSaved ?? WinratePopupOther; set => WinratePopupShopSaved = value; }
     // Verdict in front of the swing number. Style: 0 verdict and number, 1 number only, 2 verdict only.
     [JsonPropertyName("swing_verdict_style")] public int SwingVerdictStyle { get; set; } = 0;
     [JsonPropertyName("swing_verdict_luck_note")] public bool SwingVerdictLuckNote { get; set; } = true;
@@ -125,6 +128,8 @@ public sealed class Config
     [JsonPropertyName("opacity_feedback")] public int OpacityFeedback { get; set; } = 100;
     [JsonPropertyName("feedback_in_ancient")] public bool FeedbackAncient { get; set; } = true;
     [JsonPropertyName("feedback_in_other")] public bool FeedbackOther { get; set; } = false;
+    [JsonPropertyName("feedback_in_shop")] public bool? FeedbackShopSaved { get; set; }
+    [JsonIgnore] public bool FeedbackShop { get => FeedbackShopSaved ?? FeedbackOther; set => FeedbackShopSaved = value; }
     // Show the swing number only after a decision where the player picked something other than the AI's top choice.
     [JsonPropertyName("winrate_popup_only_if_differ")] public bool WinratePopupOnlyWhenDiffer { get; set; } = true;
     [JsonPropertyName("map_only_recommended")] public bool MapOnlyRecommended { get; set; } = false;
@@ -300,6 +305,8 @@ public sealed class Config
         WinratePopupMinPp = double.IsFinite(WinratePopupMinPp) ? Math.Clamp(WinratePopupMinPp, 0.1, 20.0) : 0.5;
         SwingVerdictStyle = Math.Clamp(SwingVerdictStyle, 0, 2);
         SwingShowLevel = Math.Clamp(SwingShowLevel, 0, 2);
+        WinratePopupShopSaved ??= WinratePopupOther;
+        FeedbackShopSaved ??= FeedbackOther;
         TopP = float.IsFinite(TopP) ? Math.Clamp(TopP, 0.50f, 1.0f) : 1.0f;
         if (TopP >= 0.999f)
         {
