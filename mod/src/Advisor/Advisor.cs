@@ -2298,7 +2298,7 @@ public sealed class AdvisorLoop : IDisposable
         if (srv == null)
         {
             _hud.SetQuickActions(null);
-            _hud.SetStatus((zh ? "未连接推理服务（自动重连中）" : Labels.Ko("inference server not connected (retrying) ", "추론 서버에 연결되지 않음 (재시도 중) ")) + _cfg.ServerHost + ":" + _client.Port);
+            _hud.SetStatus((zh ? "未连接推理服务（自动重连中）" : Labels.Ko("inference server not connected (retrying) ", "AI에 연결하는 중입니다 (자동으로 다시 시도) ")) + _cfg.ServerHost + ":" + _client.Port);
             return;
         }
 
@@ -2307,7 +2307,7 @@ public sealed class AdvisorLoop : IDisposable
             case ManagedServerState.WaitingForModels:
                 _hud.SetStatus(zh
                     ? "未找到模型权重 (.pt)：请从 GitHub 下载角色权重放入 models 目录（放好后几秒内自动启动，无需重启游戏）"
-                    : Labels.Ko("No .pt model weights found: download weights from GitHub into the models folder (auto-starts in seconds, no restart needed)", "모델(.pt) 파일이 없습니다: GitHub에서 받아 모델 폴더에 넣으세요 (몇 초 안에 자동 시작, 재시작 불필요)"));
+                    : Labels.Ko("No .pt model weights found: download weights from GitHub into the models folder (auto-starts in seconds, no restart needed)", "AI 모델 파일(.pt)이 아직 없습니다. '모델 내려받기'로 받은 파일을 '모델 폴더 열기'로 열린 폴더에 넣어 주세요. 넣으면 몇 초 안에 알아서 시작하고, 게임을 다시 켤 필요는 없습니다."));
                 _hud.SetQuickActions(new (string, Action)[]
                 {
                     (zh ? "📂 打开模型目录" : Labels.Ko("📂 Open Models Folder", "📂 모델 폴더 열기"), srv.OpenModelsFolder),
@@ -2318,36 +2318,37 @@ public sealed class AdvisorLoop : IDisposable
             case ManagedServerState.InstallingPython:
                 _hud.SetStatus(zh
                     ? "首次启动：未检测到本机 Python，正在自动下载绿色便携版 Python 3.11（仅约 11 MB，免安装不改系统）…"
-                    : Labels.Ko("First-time setup: downloading portable Python 3.11 (~11 MB, isolated, no system install)…", "첫 설정: 휴대용 Python 3.11 내려받는 중 (약 11MB, 시스템에 설치하지 않음)…"));
+                    : Labels.Ko("First-time setup: downloading portable Python 3.11 (~11 MB, isolated, no system install)…", "처음 한 번만 하는 준비 중입니다. AI를 돌리는 데 필요한 프로그램(Python)을 내려받고 있습니다. 모드 폴더 안에만 들어가고 컴퓨터에 따로 설치되지 않습니다. 기다리는 동안 게임은 그대로 하셔도 됩니다."));
                 _hud.SetQuickActions(new (string, Action)[]
                 {
-                    (zh ? "📄 查看进度日志" : Labels.Ko("📄 View Setup Log", "📄 설정 로그 보기"), srv.OpenLogFile),
+                    (zh ? "📄 查看进度日志" : Labels.Ko("📄 View Setup Log", "📄 진행 기록 보기"), srv.OpenLogFile),
                 });
                 break;
 
             case ManagedServerState.CreatingVenv:
                 _hud.SetStatus(zh
                     ? "首次启动：正在自动创建独立 Python 虚拟环境，请稍候…"
-                    : Labels.Ko("First-time setup: creating isolated Python environment…", "첫 설정: 독립 Python 환경 만드는 중…"));
+                    : Labels.Ko("First-time setup: creating isolated Python environment…", "처음 한 번만 하는 준비 중입니다. AI 전용 작업 공간을 만들고 있습니다. 잠시만 기다려 주세요."));
                 _hud.SetQuickActions(new (string, Action)[]
                 {
-                    (zh ? "📄 查看进度日志" : Labels.Ko("📄 View Setup Log", "📄 설정 로그 보기"), srv.OpenLogFile),
+                    (zh ? "📄 查看进度日志" : Labels.Ko("📄 View Setup Log", "📄 진행 기록 보기"), srv.OpenLogFile),
                 });
                 break;
 
             case ManagedServerState.InstallingDeps:
                 {
-                    string prog = srv.Detail;
+                    // The bootstrap script reports progress in Chinese: show that line only in the Chinese UI.
+                    string prog = zh || !HasHan(srv.Detail) ? srv.Detail : "";
                     _hud.SetStatus(string.IsNullOrEmpty(prog)
                         ? (zh
                             ? "首次启动：正在安装 PyTorch / NumPy（自动测速选源，仅首次需 1~3 分钟）…"
-                            : Labels.Ko("First-time setup: installing PyTorch / NumPy (auto-selecting fastest mirror)…", "첫 설정: PyTorch / NumPy 설치 중 (가장 빠른 서버 자동 선택)…"))
+                            : Labels.Ko("First-time setup: installing PyTorch / NumPy (auto-selecting fastest mirror)…", "처음 한 번만 하는 준비 중입니다. AI 계산 프로그램(PyTorch)을 내려받고 있습니다. 인터넷 속도에 따라 몇 분 걸리고, 끝나면 추천이 알아서 나타납니다. 기다리는 동안 게임은 그대로 하셔도 됩니다."))
                         : (zh
                             ? $"首次启动：{prog}"
-                            : Labels.Ko($"First-time setup: {prog}", $"첫 설정: {prog}")));
+                            : Labels.Ko($"First-time setup: {prog}", $"처음 한 번만 하는 준비 중입니다: {prog}")));
                     _hud.SetQuickActions(new (string, Action)[]
                     {
-                        (zh ? "📄 查看进度日志" : Labels.Ko("📄 View Setup Log", "📄 설정 로그 보기"), srv.OpenLogFile),
+                        (zh ? "📄 查看进度日志" : Labels.Ko("📄 View Setup Log", "📄 진행 기록 보기"), srv.OpenLogFile),
                     });
                     break;
                 }
@@ -2356,7 +2357,7 @@ public sealed class AdvisorLoop : IDisposable
             case ManagedServerState.Idle:
                 _hud.SetStatus(zh
                     ? "正在自动启动本地 AI 推理服务并加载模型…"
-                    : Labels.Ko("Starting local AI inference server & loading model…", "로컬 AI 추론 서버 시작·모델 불러오는 중…"));
+                    : Labels.Ko("Starting local AI inference server & loading model…", "AI를 켜는 중입니다. 곧 추천이 나타납니다…"));
                 _hud.SetQuickActions(null);
                 break;
 
@@ -2364,14 +2365,14 @@ public sealed class AdvisorLoop : IDisposable
                 _client.WakeReconnect();
                 _hud.SetStatus(zh
                     ? "本地 AI 推理服务已就绪，正在连接…"
-                    : Labels.Ko("Local AI inference server ready, connecting…", "로컬 AI 추론 서버 준비됨, 연결 중…"));
+                    : Labels.Ko("Local AI inference server ready, connecting…", "AI가 준비됐습니다. 연결하는 중…"));
                 _hud.SetQuickActions(null);
                 break;
 
             case ManagedServerState.NeedVcRedist:
                 _hud.SetStatus(zh
                     ? "PyTorch 无法加载：缺少 Microsoft Visual C++ 2015-2022 运行库 (x64)。安装后点击重试"
-                    : Labels.Ko("PyTorch cannot load: the Microsoft Visual C++ 2015-2022 runtime (x64) is missing. Install it, then click Retry", "PyTorch를 불러올 수 없습니다: Microsoft Visual C++ 2015-2022 런타임(x64)이 없습니다. 설치한 뒤 재시도를 눌러 주세요"));
+                    : Labels.Ko("PyTorch cannot load: the Microsoft Visual C++ 2015-2022 runtime (x64) is missing. Install it, then click Retry", "AI를 켜려면 Windows 구성 요소(Visual C++ 런타임)가 하나 더 필요합니다. 'Visual C++ 받기'를 눌러 설치한 뒤 '재시도'를 눌러 주세요."));
                 _hud.SetQuickActions(new (string, Action)[]
                 {
                     (zh ? "🌐 下载运行库" : Labels.Ko("🌐 Get VC++ Runtime", "🌐 Visual C++ 받기"), srv.OpenVcRedistDownload),
@@ -2383,7 +2384,7 @@ public sealed class AdvisorLoop : IDisposable
             case ManagedServerState.NoPython:
                 _hud.SetStatus(zh
                     ? "未检测到 Python 3.10+：请安装 Python 3.11/3.12（务必勾选 Add python.exe to PATH）后点击重试"
-                    : Labels.Ko("Python 3.10+ not found: install Python 3.11/3.12 (check 'Add to PATH') then click Retry", "Python 3.10 이상이 없습니다: Python 3.11/3.12를 설치('Add to PATH' 체크)한 뒤 재시도를 누르세요"));
+                    : Labels.Ko("Python 3.10+ not found: install Python 3.11/3.12 (check 'Add to PATH') then click Retry", "AI를 돌리는 프로그램(Python)을 자동으로 받지 못했습니다. 'Python 받기'에서 3.11이나 3.12를 설치하고(설치 첫 화면의 'Add python.exe to PATH'에 체크) '재시도'를 눌러 주세요."));
                 _hud.SetQuickActions(new (string, Action)[]
                 {
                     (zh ? "🌐 下载 Python" : Labels.Ko("🌐 Get Python", "🌐 Python 받기"), srv.OpenPythonDownloadPage),
@@ -2394,8 +2395,8 @@ public sealed class AdvisorLoop : IDisposable
 
             case ManagedServerState.InstallFailed:
             case ManagedServerState.Failed:
-                string err = string.IsNullOrEmpty(srv.Detail) ? "" : $" ({srv.Detail})";
-                _hud.SetStatus((zh ? "本地推理服务启动失败" : Labels.Ko("Local inference server failed", "로컬 추론 서버 시작 실패")) + err);
+                string err = string.IsNullOrEmpty(srv.Detail) || (!zh && HasHan(srv.Detail)) ? "" : $" ({srv.Detail})";
+                _hud.SetStatus((zh ? "本地推理服务启动失败" : Labels.Ko("Local inference server failed", "AI를 켜지 못했습니다. '재시도'를 눌러 보고, 계속 안 되면 '로그 보기'로 열리는 파일 내용을 알려 주세요.")) + err);
                 _hud.SetQuickActions(new (string, Action)[]
                 {
                     (zh ? "🔄 重试" : Labels.Ko("🔄 Retry", "🔄 재시도"), srv.RequestRestart),
@@ -2407,15 +2408,31 @@ public sealed class AdvisorLoop : IDisposable
             case ManagedServerState.NoServerFiles:
                 _hud.SetStatus(zh
                     ? "未找到内置推理服务文件 (server/)，请手动启动推理服务或重新订阅最新工坊版本"
-                    : Labels.Ko("Bundled server/ files not found; start inference server manually or re-subscribe Workshop", "모드에 포함된 server/ 파일이 없습니다. 추론 서버를 직접 실행하거나 모드를 다시 설치하세요"));
+                    : Labels.Ko("Bundled server/ files not found; start inference server manually or re-subscribe Workshop", "모드 폴더에 server 폴더가 없습니다. 받은 zip의 SpireAdvisor 폴더를 통째로 다시 넣어 주세요."));
                 _hud.SetQuickActions(null);
                 break;
 
             default:
                 _hud.SetQuickActions(null);
-                _hud.SetStatus((zh ? "未连接推理服务（自动重连中）" : Labels.Ko("inference server not connected (retrying) ", "추론 서버에 연결되지 않음 (재시도 중) ")) + _cfg.ServerHost + ":" + _client.Port);
+                _hud.SetStatus((zh ? "未连接推理服务（自动重连中）" : Labels.Ko("inference server not connected (retrying) ", "AI에 연결하는 중입니다 (자동으로 다시 시도) ")) + _cfg.ServerHost + ":" + _client.Port);
                 break;
         }
+    }
+
+    private static bool HasHan(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+        foreach (char c in text)
+        {
+            if (c >= 0x4E00 && c <= 0x9FFF)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void UpdateHeaderModel()
