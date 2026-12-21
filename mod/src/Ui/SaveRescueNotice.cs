@@ -17,6 +17,8 @@ public static class SaveRescueNotice
     public const string RescueUrl = "https://sts2-save-rescue.pages.dev/fix";
     /// <summary>Unmodded play time (seconds) below this is not worth a notice.</summary>
     private const double MinVanillaPlaytime = 600;
+    /// <summary>A modded profile with this much play time (seconds) is in real use, so no notice.</summary>
+    private const double MaxModdedPlaytime = 3600;
 
     public static void MaybeShow(Node parent, Config cfg, string configPath)
     {
@@ -54,7 +56,7 @@ public static class SaveRescueNotice
                 string rel = Path.Combine("profile" + n, "saves", "progress.save");
                 double vanilla = ReadPlaytime(Path.Combine(acct, rel));
                 double modded = ReadPlaytime(Path.Combine(acct, "modded", rel));
-                if (vanilla >= MinVanillaPlaytime && modded * 4 < vanilla)
+                if (vanilla >= MinVanillaPlaytime && modded < MaxModdedPlaytime && modded < vanilla)
                 {
                     return true;
                 }

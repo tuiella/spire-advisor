@@ -99,7 +99,7 @@ function Test-ProgressOnlyInVanilla([string]$saveRoot) {
             $rel = "profile$n\saves\progress.save"
             $vanilla = Read-Playtime (Join-Path $acct.FullName $rel)
             $modded = Read-Playtime (Join-Path $acct.FullName ("modded\" + $rel))
-            if ($vanilla -ge 600 -and $modded * 4 -lt $vanilla) { return $true }
+            if ($vanilla -ge 600 -and $modded -lt 3600 -and $modded -lt $vanilla) { return $true }
         }
     }
     return $false
