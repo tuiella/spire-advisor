@@ -177,6 +177,7 @@ public static class Entry
             tree.Root.TreeExiting += Shutdown;
             tree.Connect(SceneTree.SignalName.ProcessFrame, Callable.From(Loop.OnFrame));
             Log.Info("advisor started");
+            Ui.SaveRescueNotice.MaybeShow(tree.Root, Config, configPath);
         }
         catch (Exception e)
         {

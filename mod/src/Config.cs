@@ -180,6 +180,8 @@ public sealed class Config
     [JsonPropertyName("start_detailed")] public bool StartDetailed { get; set; } = false;
     [JsonPropertyName("hud_collapsed")] public bool HudCollapsed { get; set; } = false;
     [JsonPropertyName("show_topbar_winrate")] public bool ShowTopbarWinrate { get; set; } = true;
+    /// <summary>Set when the player chose "don't show again" on the save rescue notice (see Ui/SaveRescueNotice).</summary>
+    [JsonPropertyName("save_rescue_notice_dismissed")] public bool SaveRescueNoticeDismissed { get; set; } = false;
 
     private static readonly JsonSerializerOptions Json = new JsonSerializerOptions { WriteIndented = true };
 

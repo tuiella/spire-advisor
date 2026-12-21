@@ -19,6 +19,7 @@ $GameExe = "SlayTheSpire2.exe"
 $ModelBase = "https://github.com/YuuLuo/spirenet/releases/download/v2.2/"
 $ModelPage = "https://github.com/YuuLuo/spirenet/releases/tag/v2.2"
 $VcUrl = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+$RescueUrl = "https://sts2-save-rescue.pages.dev/fix"
 # 이름, 파일, 크기(바이트), SHA-256 (YuuLuo/spirenet v2.2 배포 글에 공개된 값)
 $Models = @(
     @("아이언클래드", "IRONCLAD-s49r4-h18-v97070-ema.pt", 81839619, "c79ee4cafc1fa5939378eabb4855670184c4fb885fea640bbd6e367475a60222"),
@@ -83,6 +84,25 @@ function Pick-GameDir {
         }
         Write-Host "  그 폴더에 SlayTheSpire2.exe가 없습니다. 다시 골라 주세요." -ForegroundColor Yellow
     }
+}
+
+# 모드 없이 하던 기록이 모드용 세이브에는 없는지 봅니다. 읽기만 하고 아무것도 바꾸지 않습니다.
+function Test-ProgressOnlyInVanilla([string]$saveRoot) {
+    if (-not $saveRoot -or -not (Test-Path -LiteralPath $saveRoot)) { return $false }
+    function Read-Playtime([string]$file) {
+        if (-not (Test-Path -LiteralPath $file)) { return 0 }
+        try { $v = (Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json).total_playtime; if ($v) { return [double]$v } } catch { }
+        return 0
+    }
+    foreach ($acct in Get-ChildItem -LiteralPath $saveRoot -Directory -ErrorAction SilentlyContinue) {
+        foreach ($n in 1..3) {
+            $rel = "profile$n\saves\progress.save"
+            $vanilla = Read-Playtime (Join-Path $acct.FullName $rel)
+            $modded = Read-Playtime (Join-Path $acct.FullName ("modded\" + $rel))
+            if ($vanilla -ge 600 -and $modded * 4 -lt $vanilla) { return $true }
+        }
+    }
+    return $false
 }
 
 function Get-Sha256([string]$path) {
@@ -352,4 +372,15 @@ if ($pythonReady) {
     Write-Host "  3. 처음 한 번은 AI 계산에 필요한 프로그램(PyTorch)을 받느라 몇 분 걸립니다. 게임을 하다 보면 추천이 자동으로 나타납니다."
 }
 Write-Host "  설정창은 게임 안에서 F11입니다."
+$saveRootForCheck = $SaveDir
+if (-not $saveRootForCheck) { $saveRootForCheck = Join-Path $env:APPDATA "SlayTheSpire2\steam" }
+$needRescue = $false
+try { $needRescue = Test-ProgressOnlyInVanilla $saveRootForCheck } catch { }
+if ($needRescue) {
+    Step "기존 기록이 안 보일 수 있습니다"
+    Info "모드를 켜면 게임이 세이브를 따로 관리합니다."
+    Info "그래서 게임을 켰을 때 처음 하는 것처럼 보일 수 있습니다."
+    Info "기록이 지워진 것은 아닙니다. 아래 주소에서 되살릴 수 있습니다."
+    Info $RescueUrl
+}
 Finish 0
