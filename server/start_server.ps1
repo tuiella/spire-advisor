@@ -26,7 +26,10 @@ param(
     [switch]$NoAutoSwitch,
     [int]$ParentPid = 0,
     [string]$Log = "",
-    [string]$Python = ""
+    [string]$Python = "",
+    # Prepare Python + torch/numpy exactly as a normal start would, then exit without starting the server
+    # (used by the one-click installer so the first game launch does not have to wait for it).
+    [switch]$SetupOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -108,7 +111,9 @@ if (-not $Ckpt -and $env:SPIREADVISOR_CKPT) {
     $Ckpt = $env:SPIREADVISOR_CKPT
 }
 
-if ($Ckpt) {
+if ($SetupOnly) {
+    # Environment setup does not need any model file.
+} elseif ($Ckpt) {
     if (-not (Test-Path -LiteralPath $Ckpt)) {
         Write-Host "[SA_STAGE] NO_MODELS"
         Write-Host "[错误] 指定的权重文件不存在: $Ckpt" -ForegroundColor Red
@@ -1247,6 +1252,12 @@ function Resolve-ServerPython {
 }
 
 $pythonExe = Resolve-ServerPython -Explicit $Python
+
+if ($SetupOnly) {
+    Write-Host "[SA_STAGE] SETUP_DONE"
+    Write-Host ("[SA_PYTHON] " + $pythonExe)
+    exit 0
+}
 
 Write-Host "[SA_STAGE] STARTING_SERVER"
 $argList = @(

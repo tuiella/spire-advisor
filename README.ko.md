@@ -72,9 +72,10 @@ v0.114.0은 베타가 v0.115.0으로 자동 업데이트되면서 받을 방법�
 - 처음 설치할 때 세이브를 `%APPDATA%\SlayTheSpire2\세이브백업-SpireAdvisor설치전-날짜` 폴더에 복사해 둡니다.
 - Visual C++ 런타임이 없으면 Microsoft에서 받아 설치합니다.
 - AI 모델 여섯 개(약 500MB)를 [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet/releases/tag/v2.2)에서 받아 `%LOCALAPPDATA%\SpireAdvisor\models`에 넣고, 공개된 SHA-256과 같은지 확인합니다. 이미 있는 모델은 다시 받지 않습니다.
+- AI 계산에 쓰는 Python과 PyTorch를 `%USERPROFILE%\.spireadvisor`에 준비합니다. 수백 MB라 몇 분 걸리고, 이미 준비돼 있으면 건너뜁니다. 설정에서 모델 폴더를 따로 정해 두었다면 모델은 그 폴더에 받습니다.
 - 새 판이 나왔을 때 다시 실행하면 모델과 내 설정은 두고 나머지만 바꿉니다.
 
-설치가 끝나면 게임을 켭니다. 처음 한 번은 PyTorch를 받느라 몇 분 걸립니다.
+설치가 끝나면 게임을 켜고, 모드를 켜겠냐고 물으면 켭니다. 그러면 추천이 바로 나타납니다.
 
 ### 직접 설치
 

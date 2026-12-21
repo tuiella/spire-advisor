@@ -1,5 +1,5 @@
 ﻿# SpireAdvisor 한글 확장판 설치 스크립트. 설치.bat이 실행합니다.
-# 하는 일: 게임 폴더 찾기, 세이브 백업, 모드 파일 복사, Visual C++ 런타임 확인, AI 모델 내려받기.
+# 하는 일: 게임 폴더 찾기, 세이브 백업, 모드 파일 복사, Visual C++ 런타임 확인, AI 모델 내려받기, Python과 PyTorch 준비.
 param(
     [string]$GameDir = "",      # 게임 폴더를 직접 지정 (비우면 스팀에서 찾음)
     [string]$ModelsDir = "",    # 모델을 받을 폴더 (비우면 %LOCALAPPDATA%\SpireAdvisor\models)
@@ -8,6 +8,7 @@ param(
     [switch]$SkipModels,
     [switch]$SkipVc,
     [switch]$SkipBackup,
+    [switch]$SkipPython,
     [switch]$NoPause
 )
 $ErrorActionPreference = "Stop"
@@ -210,6 +211,16 @@ if (-not $SkipVc) {
 if (-not $SkipModels) {
     Step "AI 모델 받기"
     $mdir = $ModelsDir
+    if (-not $mdir) {
+        # 설정에서 모델 폴더를 따로 정해 둔 사람은 그 폴더를 그대로 씁니다.
+        try {
+            $cfgFile = Join-Path $dest "SpireAdvisor.config.json"
+            if (Test-Path -LiteralPath $cfgFile) {
+                $cfgDir = [string]((Get-Content -LiteralPath $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json).models_dir)
+                if ($cfgDir -and $cfgDir.Trim() -and (Test-Path -LiteralPath $cfgDir.Trim())) { $mdir = $cfgDir.Trim() }
+            }
+        } catch { }
+    }
     if (-not $mdir) { $mdir = Join-Path $env:LOCALAPPDATA "SpireAdvisor\models" }
     New-Item -ItemType Directory -Force -Path $mdir | Out-Null
     $want = @($Only.Split(",") | ForEach-Object { $_.Trim().ToUpperInvariant() } | Where-Object { $_ })
@@ -251,6 +262,77 @@ if (-not $SkipModels) {
     }
 }
 
+$pythonReady = $false
+if (-not $SkipPython) {
+    Step "AI 계산 프로그램 준비 (Python, PyTorch)"
+    # 모드가 첫 실행 때 쓰는 것과 같은 스크립트를 준비만 하는 방식으로 불러, 게임에서 다시 받는 일이 없게 합니다.
+    $setup = Join-Path $dest "server\start_server.ps1"
+    if (-not (Test-Path -LiteralPath $setup)) {
+        Warn "준비 스크립트를 찾지 못했습니다. 게임을 처음 켤 때 자동으로 준비됩니다."
+    } else {
+        Info "이미 준비돼 있으면 바로 끝납니다. 처음이면 수백 MB를 받느라 몇 분 걸립니다."
+        $psExe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+        if (-not (Test-Path -LiteralPath $psExe)) { $psExe = "powershell.exe" }
+        $stageText = @{
+            "INSTALLING_PYTHON" = "Python을 받는 중입니다."
+            "CREATING_VENV"     = "PC에 있는 Python으로 전용 환경을 만드는 중입니다."
+            "INSTALLING_DEPS"   = "PyTorch를 받아 설치하는 중입니다. 가장 오래 걸리는 단계입니다."
+        }
+        $tail = New-Object System.Collections.Generic.Queue[string]
+        $lastStage = ""; $code = 1
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        # 출력은 파일로 받고 여기서는 1초마다 경과 시간을 갱신합니다. 받는 동안 화면이 멈춘 것처럼 보이지 않게 하려는 것입니다.
+        $outLog = Join-Path $env:TEMP ("spireadvisor-setup-" + $PID + ".log")
+        $errLog = $outLog + ".err"
+        $reader = $null
+        try {
+            $proc = Start-Process -FilePath $psExe -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $setup + '"'), "-SetupOnly") `
+                -NoNewWindow -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+            $null = $proc.Handle
+            $fs = $null
+            while ($true) {
+                $exited = $proc.HasExited
+                if (-not $reader -and (Test-Path -LiteralPath $outLog)) {
+                    $fs = New-Object System.IO.FileStream($outLog, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                    $reader = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+                }
+                if ($reader) {
+                    while ($null -ne ($line = $reader.ReadLine())) {
+                        if ($line -match '\[SA_STAGE\]\s*(\S+)') {
+                            $st = $Matches[1]
+                            if ($st -ne $lastStage) {
+                                $lastStage = $st
+                                if ($stageText.ContainsKey($st)) { Write-Host ("`r" + (" " * 40) + "`r") -NoNewline; Write-Host ("  " + $stageText[$st]) }
+                            }
+                        } elseif ($line.Trim()) {
+                            $tail.Enqueue($line); while ($tail.Count -gt 6) { [void]$tail.Dequeue() }
+                        }
+                    }
+                }
+                if ($exited) { break }
+                Write-Host ("`r  진행 중... {0}분 {1:00}초   " -f [int][Math]::Floor($sw.Elapsed.TotalMinutes), $sw.Elapsed.Seconds) -NoNewline
+                Start-Sleep -Milliseconds 1000
+            }
+            $code = $proc.ExitCode
+        } catch {
+            $tail.Enqueue($_.Exception.Message)
+        } finally {
+            if ($reader) { $reader.Dispose() }
+            Remove-Item -LiteralPath $outLog, $errLog -Force -ErrorAction SilentlyContinue
+        }
+        Write-Host ("`r" + (" " * 40) + "`r") -NoNewline
+        if ($code -eq 0 -and $lastStage -eq "SETUP_DONE") {
+            $pythonReady = $true
+            Ok "준비 완료"
+        } elseif ($lastStage -eq "NEED_VCREDIST" -or $code -eq 3) {
+            Warn ("Visual C++ 런타임이 없어 PyTorch를 불러오지 못했습니다. 이 파일을 설치한 뒤 설치.bat을 다시 실행해 주세요: " + $VcUrl)
+        } else {
+            Warn "Python과 PyTorch를 미리 준비하지 못했습니다. 인터넷 연결을 확인하고 설치.bat을 다시 실행해 주세요. 그대로 두어도 게임을 처음 켤 때 다시 시도합니다."
+            foreach ($t in $tail) { Write-Host ("    " + $t) -ForegroundColor DarkGray }
+        }
+    }
+}
+
 Write-Host ""
 Write-Host "────────────────────────────────────────────"
 if ($script:Warnings.Count -eq 0) {
@@ -264,6 +346,10 @@ Write-Host ""
 Write-Host "이제 할 일"
 Write-Host "  1. Slay the Spire 2를 켭니다."
 Write-Host "  2. 모드를 켜겠냐고 물으면 켭니다. 모드를 켜면 세이브가 모드용 프로필로 따로 관리됩니다."
-Write-Host "  3. 처음 한 번은 AI 계산에 필요한 프로그램(PyTorch)을 받느라 몇 분 걸립니다. 게임을 하다 보면 추천이 자동으로 나타납니다."
+if ($pythonReady) {
+    Write-Host "  3. 게임을 시작하면 추천이 자동으로 나타납니다. 처음 한 번은 AI를 불러오느라 조금 기다릴 수 있습니다."
+} else {
+    Write-Host "  3. 처음 한 번은 AI 계산에 필요한 프로그램(PyTorch)을 받느라 몇 분 걸립니다. 게임을 하다 보면 추천이 자동으로 나타납니다."
+}
 Write-Host "  설정창은 게임 안에서 F11입니다."
 Finish 0
