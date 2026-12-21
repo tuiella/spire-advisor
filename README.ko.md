@@ -60,6 +60,24 @@ v0.114.0은 베타가 v0.115.0으로 자동 업데이트되면서 받을 방법�
 
 ## 설치
 
+### 쉬운 설치
+
+1. [Releases](../../releases)에서 zip을 받아 압축을 풉니다. zip을 열어 본 창에서 바로 실행하면 안 되고, 오른쪽 클릭 → "압축 풀기"로 먼저 풀어야 합니다.
+2. 게임을 끄고, 풀린 폴더 안의 `설치.bat`을 더블클릭합니다.
+3. "Windows의 PC 보호" 창이 뜨면 "추가 정보" → "실행"을 누릅니다. 서명이 없는 파일이라 뜨는 창입니다. 무엇을 하는지는 `tools\install.ps1`을 메모장으로 열어 확인할 수 있습니다.
+
+`설치.bat`이 하는 일은 다음과 같습니다.
+
+- 스팀에서 게임 폴더를 찾아 모드를 넣습니다. 못 찾으면 폴더를 고르는 창이 뜹니다.
+- 처음 설치할 때 세이브를 `%APPDATA%\SlayTheSpire2\세이브백업-SpireAdvisor설치전-날짜` 폴더에 복사해 둡니다.
+- Visual C++ 런타임이 없으면 Microsoft에서 받아 설치합니다.
+- AI 모델 여섯 개(약 500MB)를 [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet/releases/tag/v2.2)에서 받아 `%LOCALAPPDATA%\SpireAdvisor\models`에 넣고, 공개된 SHA-256과 같은지 확인합니다. 이미 있는 모델은 다시 받지 않습니다.
+- 새 판이 나왔을 때 다시 실행하면 모델과 내 설정은 두고 나머지만 바꿉니다.
+
+설치가 끝나면 게임을 켭니다. 처음 한 번은 PyTorch를 받느라 몇 분 걸립니다.
+
+### 직접 설치
+
 1. [Releases](../../releases)에서 zip을 받아 압축을 풉니다.
 2. 압축을 푼 폴더 안의 `mod\SpireAdvisor` 폴더를 `<게임 폴더>\mods\` 아래에 넣습니다. `mods\SpireAdvisor\SpireAdvisor.dll`과 `mods\SpireAdvisor\impl` 폴더가 있으면 맞게 들어간 것입니다. `impl` 폴더에는 게임 버전별 본체(`v111`, `v115`)가 들어 있어서, 이 폴더가 빠지면 모드가 켜지지 않습니다.
 3. 모델 파일(`.pt`)은 들어 있지 않습니다. [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet)에서 받아 `mods\SpireAdvisor\models\`에 넣습니다.
